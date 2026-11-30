@@ -4,6 +4,15 @@
 //	BUGSENTRY_DATA   data directory (default ./data)
 //	BUGSENTRY_SECRET session signing secret (default: generated and saved in the data dir)
 //	BUGSENTRY_ADMIN_EMAILS comma-separated emails with platform-admin access
+//	BUGSENTRY_APP_URL      public URL of the web app (default http://localhost:3000)
+//
+// Dodo Payments (optional; without DODO_API_KEY billing runs in manual mode):
+//
+//	DODO_API_KEY                 API key (dodo_test_… or dodo_live_…)
+//	DODO_MODE                    test | live (default: from the key prefix)
+//	DODO_WEBHOOK_SECRET          webhook signing secret (whsec_…)
+//	DODO_PRODUCT_TEAM_MONTHLY    product id for Team billed monthly (price per seat)
+//	DODO_PRODUCT_TEAM_ANNUAL     product id for Team billed yearly (price per seat)
 package main
 
 import (
@@ -18,6 +27,7 @@ import (
 	"time"
 
 	"bugsentry/internal/api"
+	"bugsentry/internal/dodo"
 	"bugsentry/internal/store"
 )
 
@@ -54,9 +64,33 @@ func main() {
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
+	app := api.New(st, loadSecret(dir), strings.Split(os.Getenv("BUGSENTRY_ADMIN_EMAILS"), ","))
+	if key := os.Getenv("DODO_API_KEY"); key != "" {
+		mode := env("DODO_MODE", "test")
+		if os.Getenv("DODO_MODE") == "" && strings.HasPrefix(key, "dodo_live_") {
+			mode = "live"
+		}
+		cfg := api.PaymentsConfig{
+			Dodo:              dodo.New(key, mode),
+			WebhookSecret:     os.Getenv("DODO_WEBHOOK_SECRET"),
+			ProductTeamMonth:  os.Getenv("DODO_PRODUCT_TEAM_MONTHLY"),
+			ProductTeamAnnual: os.Getenv("DODO_PRODUCT_TEAM_ANNUAL"),
+			AppURL:            env("BUGSENTRY_APP_URL", "http://localhost:3000"),
+		}
+		if cfg.ProductTeamMonth == "" || cfg.ProductTeamAnnual == "" {
+			log.Fatal("DODO_API_KEY is set: also set DODO_PRODUCT_TEAM_MONTHLY and DODO_PRODUCT_TEAM_ANNUAL")
+		}
+		if cfg.WebhookSecret == "" {
+			log.Print("warning: DODO_WEBHOOK_SECRET is not set; Dodo webhooks will be rejected and plans won't activate")
+		}
+		app.WithPayments(cfg)
+		log.Printf("payments: Dodo Payments (%s mode)", mode)
+	} else {
+		log.Print("payments: manual mode (set DODO_API_KEY to enable Dodo Payments)")
+	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           api.New(st, loadSecret(dir), strings.Split(os.Getenv("BUGSENTRY_ADMIN_EMAILS"), ",")).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,

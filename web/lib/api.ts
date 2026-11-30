@@ -42,6 +42,8 @@ export interface Subscription {
   trialEndsAt?: string;
   cancelAtPeriodEnd: boolean;
   provider: string;
+  providerCustomerId?: string;
+  providerSubscriptionId?: string;
 }
 
 export interface Invoice {
@@ -66,6 +68,7 @@ export interface Billing {
   usage: { scans: number; projects: number; customRules: number; members: number; linesScanned: number };
   invoices: Invoice[];
   nextInvoiceCents: number;
+  paymentsProvider: "dodo" | "manual";
 }
 
 export const money = (cents: number) => `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: cents % 100 ? 2 : 0 })}`;

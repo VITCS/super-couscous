@@ -41,7 +41,10 @@ go -C backend test ./...
 ```
 - [ ] `ok bugsentry/internal/engine` (scanner rules, redaction, reachability, autofix).
 - [ ] `ok bugsentry/internal/api` (`TestEndToEnd`: auth, sample scan, triage memory, autofix, plan
-      limits, CLI gating, upgrade/trial, renewal invoice, MRR, cancellation, admin APIs, org isolation, logout).
+      limits, CLI gating, upgrade/trial, renewal invoice, MRR, cancellation, admin APIs, org isolation, logout;
+      `TestDodoPayments`: checkout request, webhook signature/replay, trial activation, change-plan,
+      payment invoices, portal, cancel/resume, on_hold/renewed, cancellation, re-upgrade without trial).
+- [ ] `ok bugsentry/internal/dodo` (Standard Webhooks signature verification).
 
 ```bash
 npm --prefix web run build
@@ -274,9 +277,43 @@ db '.invoices | map({description, amountCents, status})'
 ```
 - [ ] One invoice per trial start, renewal, prorated seat increase and re-upgrade; amounts in cents.
 
-> Payments are not connected. Plan changes apply immediately and invoices are recorded as `paid`
-> without charging a card (`provider: "manual"`). Connecting Stripe means replacing the
-> `/api/billing/change` handler with Checkout plus a webhook.
+> Section 10 runs in **manual mode** (no `DODO_API_KEY`): plan changes apply immediately and
+> invoices are recorded without charging a card. With Dodo configured, use section 10b instead.
+> There, upgrades go through Dodo checkout and webhooks drive the subscription, and "End period now"
+> in /admin doesn't apply to Dodo-managed subscriptions.
+
+---
+
+## 10b. Real payments with Dodo Payments (test mode)
+
+Do this section only when Dodo is configured (`docs/dodo-payments-setup.md`). The API log must say
+`payments: Dodo Payments (test mode)`. The webhook endpoint must be reachable from the internet;
+use a tunnel for local runs.
+
+| # | Steps | Expected |
+|---|---|---|
+| 10b.1 | As a new Free user → /billing → **Upgrade to Team** → seats 3, Monthly → **Start Team** | Browser goes to `test.checkout.dodopayments.com/session/cks_…`; the order shows Team (monthly) × 3 and a 14-day trial |
+| 10b.2 | On checkout click back / cancel | Returns to /billing with "Checkout was cancelled. You haven’t been charged." Plan still Free |
+| 10b.3 | Upgrade again and pay with a Dodo **test card** (see Dodo's testing docs) | Returns to /billing showing "Payment received. Activating your plan…", then "You’re on Team now" within a few seconds |
+| 10b.4 | Check /billing | Status **trialing**, 3 seats, Payment "Dodo Payments", a "$0 · 14-day free trial" invoice |
+| 10b.5 | API log | `dodo webhook msg_… subscription.active sub=sub_… -> subscription trialing` |
+| 10b.6 | Dodo dashboard → Webhooks → the event → **Resend** | API log shows `-> duplicate`; nothing changes |
+| 10b.7 | **Change seats** → 5 → Update | Dodo dashboard shows a plan change on the subscription (quantity 5, prorated). After `subscription.plan_changed`, /billing shows 5 seats |
+| 10b.8 | **Payment methods & receipts** | Opens Dodo's customer portal; **Return** brings you back to /billing |
+| 10b.9 | **Cancel plan** | Dodo dashboard shows "cancels at next billing date"; /billing shows the end-of-period banner. **Keep Team** removes it in both places |
+| 10b.10 | In Dodo, cancel the subscription immediately | After `subscription.cancelled`, the user is back on **Free** |
+| 10b.11 | Upgrade again | Checkout reuses the same customer and has **no trial** |
+| 10b.12 | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/webhooks/dodo -H 'webhook-id: x' -H 'webhook-timestamp: 1' -H 'webhook-signature: v1,AAAA' -d '{}'` | `401` (bad signature rejected) |
+| 10b.13 | /admin → Organizations | The org shows a green **Dodo** chip; Invoices lists the Dodo invoices with amounts matching the Dodo dashboard |
+
+**Data check**
+```bash
+db '.subscriptions[] | select(.provider=="dodo") | {plan, status, seats, providerCustomerId, providerSubscriptionId, productId}'
+db '[.invoices[] | select(.provider=="dodo") | {description, amountCents, status, providerRef}]'
+db '.checkouts | map({id, plan, seats, trial})'
+```
+- [ ] IDs match the Dodo dashboard (`cus_…`, `sub_…`, `pay_…`, `cks_…`).
+- [ ] Each `payment_id` appears once, even after resends.
 
 ---
 
@@ -374,6 +411,7 @@ ls backend/data/projects/*/etc 2>/dev/null; ls backend/data/etc 2>/dev/null || e
 | 8 Playground | ☐ | |
 | 9 Limits & usage | ☐ | |
 | 10 Subscription lifecycle | ☐ | |
+| 10b Dodo Payments (test mode) | ☐ | |
 | 11 CLI & CI | ☐ | |
 | 12 Dashboard | ☐ | |
 | 13 Admin console | ☐ | |

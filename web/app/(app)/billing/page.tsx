@@ -26,10 +26,28 @@ export default function BillingPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const [notice, setNotice] = useState<string | null>(null);
   const load = () => api<Billing>("/billing").then((x) => { setB(x); return x; });
   useEffect(() => {
     Promise.all([load(), api<Plan[]>("/plans").then(setPlans)]).then(([x]) => {
       const q = new URLSearchParams(window.location.search);
+      const checkout = q.get("checkout");
+      if (checkout === "cancelled") setNotice("Checkout was cancelled. You haven’t been charged.");
+      if (checkout === "success") {
+        // Dodo confirms the subscription by webhook; poll briefly until it lands.
+        setNotice("Payment received. Activating your plan…");
+        let tries = 0;
+        const startPlan = x.subscription.plan;
+        const timer = setInterval(async () => {
+          tries++;
+          const nx = await load().catch(() => null);
+          if ((nx && nx.subscription.plan !== startPlan) || tries >= 15) {
+            clearInterval(timer);
+            setNotice(nx && nx.subscription.plan !== startPlan ? `You’re on ${nx.plan.name} now. Thanks!` : "Still waiting for confirmation from Dodo Payments. Refresh in a minute; your plan updates automatically.");
+          }
+        }, 2000);
+      }
+      window.history.replaceState(null, "", "/billing");
       const plan = q.get("plan");
       if (plan && plan !== "free") setChoice({ plan, seats: Math.max(1, x.subscription.seats), interval: q.get("interval") === "year" ? "year" : "month" });
     }).catch((e) => setErr(e.message));
@@ -39,12 +57,29 @@ export default function BillingPage() {
     setBusy(true);
     setErr(null);
     try {
-      setB(await api<Billing>("/billing/change", { method: "POST", json: body }));
+      const res = await api<Billing & { checkoutUrl?: string }>("/billing/change", { method: "POST", json: body });
+      if (res.checkoutUrl) {
+        // Hosted Dodo Payments checkout; we come back to /billing?checkout=success
+        window.location.href = res.checkoutUrl;
+        return;
+      }
+      setB(res);
       setChoice(null);
       toast.show(msg);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function portal() {
+    setBusy(true);
+    try {
+      const r = await api<{ url: string }>("/billing/portal", { method: "POST" });
+      window.location.href = r.url;
+    } catch (e) {
+      setErr((e as Error).message);
       setBusy(false);
     }
   }
@@ -61,6 +96,7 @@ export default function BillingPage() {
   return (
     <AppShell title="Billing" subtitle="Your plan, what you’ve used this period, and invoices" actions={<Link className="btn" href="/pricing">Compare plans</Link>}>
       {err && <div className="err">{err}</div>}
+      {notice && <div className="card card__body" style={{ background: "var(--brand-tint)", borderColor: "#d9d4ff" }}>{notice}</div>}
       {b && sub && (
         <>
           <div className="grid2">
@@ -72,7 +108,7 @@ export default function BillingPage() {
                   <dt>Period</dt><dd>{fmtDate(sub.currentPeriodStart)} – {fmtDate(sub.currentPeriodEnd)}</dd>
                   {sub.status === "trialing" && (<><dt>Trial ends</dt><dd>{fmtDate(sub.trialEndsAt)}</dd></>)}
                   <dt>Next invoice</dt><dd>{b.nextInvoiceCents ? `${money(b.nextInvoiceCents)} on ${fmtDate(sub.currentPeriodEnd)}` : "—"}</dd>
-                  <dt>Payment</dt><dd>Not connected (manual billing)</dd>
+                  <dt>Payment</dt><dd>{b.paymentsProvider === "dodo" ? (sub.provider === "dodo" ? "Dodo Payments" : "Card added at checkout") : "Not connected (manual billing)"}</dd>
                 </dl>
                 {sub.cancelAtPeriodEnd && (
                   <div className="assist">Your plan ends on {fmtDate(sub.currentPeriodEnd)} and moves to Free. <button className="btn btn--sm" onClick={resume}>Keep {b.plan.name}</button></div>
@@ -84,6 +120,7 @@ export default function BillingPage() {
                     <button className="btn btn--danger" disabled={busy} onClick={() => window.confirm("Cancel Team? You keep it until the end of this period, then move to Free.") && change({ plan: "free" }, "Cancellation scheduled")}>Cancel plan</button>
                   </>}
                   {b.plan.id === "enterprise" && <span className="muted">Managed by your account team.</span>}
+                  {b.paymentsProvider === "dodo" && sub.provider === "dodo" && <button className="btn" disabled={busy} onClick={portal}>Payment methods &amp; receipts</button>}
                 </div>
               </div>
             </div>
@@ -111,7 +148,11 @@ export default function BillingPage() {
                 <button className="btn btn--primary" style={{ justifySelf: "start" }} disabled={busy} onClick={() => change(choice, b.plan.id === chosen.id ? "Seats updated" : `Welcome to ${chosen.name}!`)}>
                   {b.plan.id === chosen.id ? "Update seats" : `Start ${chosen.name}`}
                 </button>
-                <p className="muted" style={{ margin: 0 }}>No card is charged: payments aren’t connected yet. The plan and invoice are recorded so limits and admin reporting work.</p>
+                <p className="muted" style={{ margin: 0 }}>
+                  {b.paymentsProvider === "dodo"
+                    ? b.plan.id === chosen.id ? "Seat changes are prorated by Dodo Payments and charged to your card on file." : "You’ll be taken to Dodo Payments’ secure checkout. Your plan activates as soon as Dodo confirms it."
+                    : "No card is charged: payments aren’t connected yet. The plan and invoice are recorded so limits and admin reporting work."}
+                </p>
               </div>
             </div>
           )}

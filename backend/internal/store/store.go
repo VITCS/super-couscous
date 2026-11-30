@@ -41,9 +41,13 @@ type Subscription struct {
 	CurrentPeriodEnd   time.Time `json:"currentPeriodEnd"`
 	TrialEndsAt        time.Time `json:"trialEndsAt,omitzero"`
 	CancelAtPeriodEnd  bool      `json:"cancelAtPeriodEnd"`
-	Provider           string    `json:"provider"` // manual (no card processing yet)
-	UpdatedAt          time.Time `json:"updatedAt"`
-	CreatedAt          time.Time `json:"createdAt"`
+	Provider           string    `json:"provider"` // manual | dodo
+	// Dodo Payments identifiers when Provider == "dodo"
+	ProviderCustomerID     string    `json:"providerCustomerId,omitempty"`
+	ProviderSubscriptionID string    `json:"providerSubscriptionId,omitempty"`
+	ProductID              string    `json:"productId,omitempty"`
+	UpdatedAt              time.Time `json:"updatedAt"`
+	CreatedAt              time.Time `json:"createdAt"`
 }
 
 // Invoice records what an org owes for a period.
@@ -55,7 +59,9 @@ type Invoice struct {
 	Seats       int       `json:"seats"`
 	AmountCents int       `json:"amountCents"`
 	Currency    string    `json:"currency"`
-	Status      string    `json:"status"` // paid | open | void
+	Status      string    `json:"status"` // paid | failed | open | void
+	Provider    string    `json:"provider,omitempty"`
+	ProviderRef string    `json:"providerRef,omitempty"` // Dodo payment_id
 	PeriodStart time.Time `json:"periodStart"`
 	PeriodEnd   time.Time `json:"periodEnd"`
 	Description string    `json:"description"`
@@ -157,6 +163,21 @@ type DB struct {
 	Subscriptions []*Subscription `json:"subscriptions"`
 	Invoices      []*Invoice      `json:"invoices"`
 	Usage         []*UsageEvent   `json:"usage"`
+	Checkouts     []*Checkout     `json:"checkouts"`
+	WebhookIDs    []string        `json:"webhookIds"` // processed webhook-id values (dedupe)
+}
+
+// Checkout is a hosted checkout session started with the payment provider.
+type Checkout struct {
+	ID        string    `json:"id"` // provider session id
+	OrgID     string    `json:"orgId"`
+	UserID    string    `json:"userId"`
+	Plan      string    `json:"plan"`
+	Interval  string    `json:"interval"`
+	Seats     int       `json:"seats"`
+	Trial     bool      `json:"trial"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Store guards the DB and writes it to disk.

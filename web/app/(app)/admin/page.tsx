@@ -115,7 +115,7 @@ export default function AdminPage() {
                   <Fragment key={o.id}>
                     <tr>
                       <td><div className="t-title">{o.name}</div><div className="t-sub">{o.members[0] ?? o.id}</div></td>
-                      <td><span className="chip chip--brand" style={{ textTransform: "capitalize" }}>{o.subscription.plan}</span> <span className="chip">{o.subscription.status}</span> {o.subscription.plan !== "free" && <span className="muted">{o.subscription.seats} seats</span>}</td>
+                      <td><span className="chip chip--brand" style={{ textTransform: "capitalize" }}>{o.subscription.plan}</span> <span className="chip">{o.subscription.status}</span> {o.subscription.provider === "dodo" && <span className="chip chip--ok" title={o.subscription.providerSubscriptionId}>Dodo</span>} {o.subscription.plan !== "free" && <span className="muted">{o.subscription.seats} seats</span>}</td>
                       <td>{o.scansThisPeriod} / {o.scanLimit < 0 ? "∞" : o.scanLimit}</td>
                       <td>{o.projects}</td>
                       <td>{money(o.mrrCents)}</td>

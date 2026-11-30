@@ -17,6 +17,7 @@ type API struct {
 	st     *store.Store
 	secret []byte
 	admins map[string]struct{}
+	pay    PaymentsConfig
 }
 
 // New builds the API. adminEmails are granted platform-admin access.
@@ -47,6 +48,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/playground/run", a.playgroundRun)
 	m.HandleFunc("GET /api/registry", a.registry)
 	m.HandleFunc("GET /api/plans", a.listPlans)
+	m.HandleFunc("POST /api/webhooks/dodo", a.dodoWebhook)
 
 	// authenticated
 	auth := func(h http.HandlerFunc) http.Handler { return a.requireAuth(h) }
@@ -86,6 +88,7 @@ func (a *API) Handler() http.Handler {
 	m.Handle("GET /api/billing", auth(a.getBilling))
 	m.Handle("POST /api/billing/change", auth(a.changePlan))
 	m.Handle("POST /api/billing/resume", auth(a.resumePlan))
+	m.Handle("POST /api/billing/portal", auth(a.billingPortal))
 
 	admin := func(h http.HandlerFunc) http.Handler { return a.requireAdmin(h) }
 	m.Handle("GET /api/admin/overview", admin(a.adminOverview))

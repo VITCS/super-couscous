@@ -39,6 +39,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | Subscriptions: upgrade, trial, seats (prorated), cancel at period end, resume, renewals and invoices | `/billing` |
 | Usage metering and enforced plan limits (projects, scans per period, custom rules, CLI upload) | `store.UsageEvent`, `checkLimit` (HTTP 402) |
 | Admin console: MRR, orgs and plans (comp/override, end period), users, usage events, invoices, leads | `/admin` (emails in `BUGSENTRY_ADMIN_EMAILS`) |
+| Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 
 ## CLI
 
@@ -58,12 +59,17 @@ Create the token in **Settings → CLI & CI token**.
 | `BUGSENTRY_DATA` | `data` | Data directory (JSON store and project files) |
 | `BUGSENTRY_SECRET` | generated into `data/secret.key` | Session signing key |
 | `BUGSENTRY_ADMIN_EMAILS` | none | Comma-separated emails with platform-admin access |
+| `BUGSENTRY_APP_URL` | `http://localhost:3000` | Web app URL used for checkout and portal return links |
+| `DODO_API_KEY` | none (manual billing) | Dodo Payments API key; enables real payments |
+| `DODO_MODE` | `test` (`live` for `dodo_live_` keys) | Dodo environment |
+| `DODO_WEBHOOK_SECRET` | none | Webhook signing secret (`whsec_…`) |
+| `DODO_PRODUCT_TEAM_MONTHLY` / `DODO_PRODUCT_TEAM_ANNUAL` | none | Dodo product IDs for Team (price per seat) |
 | `BUGSENTRY_API_ORIGIN` (web) | `http://127.0.0.1:8080` | Where Next proxies `/api/*` |
 
 ## Tests and verification
 
 ```bash
-go -C backend test ./...     # engine tests + TestEndToEnd (full API flow incl. billing and admin)
+go -C backend test ./...     # engine, Dodo webhook signatures, TestEndToEnd, TestDodoPayments (fake Dodo API)
 npm --prefix web run build
 ```
 
@@ -76,5 +82,5 @@ For a manual release check, follow [docs/admin-verification-guide.md](docs/admin
 - The advisory and malware lists are a small bundled set of real, public entries, not a live feed.
 - "Triage assist" is heuristic, not an LLM.
 - There are no GitHub/GitLab PR integrations yet: "comment" mode is recorded but not posted anywhere.
-- Payments aren't connected. Plan changes apply immediately and invoices are recorded (`provider: "manual"`) without charging a card. Stripe Checkout and webhooks would replace `POST /api/billing/change`.
+- Without `DODO_API_KEY`, billing runs in manual mode: plan changes apply immediately and invoices are recorded without charging anyone. The Dodo flow is tested against a fake Dodo API, not yet against a real Dodo test account.
 - One user per organization. Seats are a billing quantity; inviting teammates isn't built yet.

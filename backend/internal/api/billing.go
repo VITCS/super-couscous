@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -99,7 +100,8 @@ func ensureSub(db *store.DB, orgID string, now time.Time) *store.Subscription {
 			CurrentPeriodStart: now, CurrentPeriodEnd: addPeriod(now, "month"), CreatedAt: now, UpdatedAt: now}
 		db.Subscriptions = append(db.Subscriptions, sub)
 	}
-	for i := 0; i < 36 && !now.Before(sub.CurrentPeriodEnd); i++ {
+	// Provider-managed subscriptions are renewed and cancelled by webhooks.
+	for i := 0; i < 36 && sub.Provider != "dodo" && !now.Before(sub.CurrentPeriodEnd); i++ {
 		start := sub.CurrentPeriodEnd
 		switch {
 		case sub.CancelAtPeriodEnd || sub.Status == "canceled":
@@ -222,10 +224,7 @@ func billingView(db *store.DB, orgID string) map[string]any {
 }
 
 func (a *API) getBilling(w http.ResponseWriter, r *http.Request) {
-	u := userFrom(r)
-	var out map[string]any
-	_ = a.st.Write(func(db *store.DB) error { out = billingView(db, u.OrgID); return nil })
-	writeJSON(w, 200, out)
+	a.writeBilling(w, userFrom(r).OrgID)
 }
 
 // changePlan is the self-serve checkout. Provider "manual" activates the plan
@@ -261,6 +260,10 @@ func (a *API) changePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.MaxSeats > 0 && in.Seats > p.MaxSeats {
 		writeErr(w, 400, fmt.Sprintf("the %s plan allows up to %d seats", p.Name, p.MaxSeats))
+		return
+	}
+	if a.dodoEnabled() {
+		a.changePlanDodo(w, r, p, in.Seats, in.Interval)
 		return
 	}
 	u := userFrom(r)
@@ -315,18 +318,22 @@ func (a *API) changePlan(w http.ResponseWriter, r *http.Request) {
 		writeLimitOr500(w, err)
 		return
 	}
+	out["paymentsProvider"] = "manual"
 	writeJSON(w, 200, out)
 }
 
 func (a *API) resumePlan(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	var out map[string]any
-	_ = a.st.Write(func(db *store.DB) error {
-		sub := ensureSub(db, u.OrgID, time.Now())
-		sub.CancelAtPeriodEnd = false
-		sub.UpdatedAt = time.Now()
-		out = billingView(db, u.OrgID)
-		return nil
-	})
-	writeJSON(w, 200, out)
+	var sub store.Subscription
+	_ = a.st.Write(func(db *store.DB) error { sub = *ensureSub(db, u.OrgID, time.Now()); return nil })
+	if a.dodoEnabled() && sub.Provider == "dodo" && sub.ProviderSubscriptionID != "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if err := a.pay.Dodo.SetCancelAtPeriodEnd(ctx, sub.ProviderSubscriptionID, false); err != nil {
+			dodoErr(w, err)
+			return
+		}
+	}
+	a.updateSub(u.OrgID, func(s *store.Subscription) { s.CancelAtPeriodEnd = false })
+	a.writeBilling(w, u.OrgID)
 }

@@ -46,7 +46,7 @@ export default function PricingPage() {
           );
         })}
       </div>
-      <p className="muted">Prices in USD. Card payments aren’t connected yet: plan changes take effect immediately and invoices are recorded, but nothing is charged.</p>
+      <p className="muted">Prices in USD, per developer seat. Payments are processed securely by Dodo Payments; cancel anytime and keep access until the end of your billing period.</p>
     </AppShell>
   );
 }

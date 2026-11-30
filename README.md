@@ -10,6 +10,8 @@ docs/      feature-map.md (what was derived with REA and how it maps to BugSentr
 
 ## Run it locally
 
+Full walkthrough: [docs/local-setup.md](docs/local-setup.md). Short version:
+
 ```bash
 BUGSENTRY_ADMIN_EMAILS=admin@bugsentry.test go -C backend run ./cmd/server   # API on :8080, data in backend/data/
 npm --prefix web install
@@ -39,6 +41,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | Subscriptions: upgrade, trial, seats (prorated), cancel at period end, resume, renewals and invoices | `/billing` |
 | Usage metering and enforced plan limits (projects, scans per period, custom rules, CLI upload) | `store.UsageEvent`, `checkLimit` (HTTP 402) |
 | Admin console: MRR, orgs and plans (comp/override, end period), users, usage events, invoices, leads | `/admin` (emails in `BUGSENTRY_ADMIN_EMAILS`) |
+| Teams: invite by link or email, owner/admin/member roles, remove/leave, seats enforced by plan | `/team`, `/invite/[token]`, `api/team.go` |
 | Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 
 ## CLI
@@ -60,6 +63,7 @@ Create the token in **Settings → CLI & CI token**.
 | `BUGSENTRY_SECRET` | generated into `data/secret.key` | Session signing key |
 | `BUGSENTRY_ADMIN_EMAILS` | none | Comma-separated emails with platform-admin access |
 | `BUGSENTRY_APP_URL` | `http://localhost:3000` | Web app URL used for checkout and portal return links |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | none (links shown in app) | Email delivery for team invites |
 | `DODO_API_KEY` | none (manual billing) | Dodo Payments API key; enables real payments |
 | `DODO_MODE` | `test` (`live` for `dodo_live_` keys) | Dodo environment |
 | `DODO_WEBHOOK_SECRET` | none | Webhook signing secret (`whsec_…`) |
@@ -83,4 +87,4 @@ For a manual release check, follow [docs/admin-verification-guide.md](docs/admin
 - "Triage assist" is heuristic, not an LLM.
 - There are no GitHub/GitLab PR integrations yet: "comment" mode is recorded but not posted anywhere.
 - Without `DODO_API_KEY`, billing runs in manual mode: plan changes apply immediately and invoices are recorded without charging anyone. The Dodo flow is tested against a fake Dodo API, not yet against a real Dodo test account.
-- One user per organization. Seats are a billing quantity; inviting teammates isn't built yet.
+- A person belongs to one team at a time. Joining another team moves them, and their old workspace is left behind.

@@ -6,6 +6,8 @@ Used for local verification only (data lives in `backend/data/`, which is gitign
 |---|---|---|
 | Platform admin | admin@bugsentry.test | sentry-admin-2026 |
 | Regular user | demo@bugsentry.test | sentry-demo-2026 |
+| Team member (joined by invite) | bob@bugsentry.test | bob-pass-2026 |
+| Existing-account invitee | carol@bugsentry.test | carol-pass-2026 |
 
 The admin account is an admin because its email is in `BUGSENTRY_ADMIN_EMAILS`
 (set in `.claude/launch.json` for local runs). Create it by signing up with that email.

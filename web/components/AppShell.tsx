@@ -15,6 +15,7 @@ const icons: Record<string, React.ReactNode> = {
   deps: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><circle cx="18" cy="6" r="3" /><path d="M8.6 7.5 15.4 16.5M9 6h6" /></>,
   rules: <path d="M4 6h16M4 12h16M4 18h10" />,
   playground: <><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13.5 5l-3 14" /></>,
+  team: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16 14.6c2.6-.3 4.8 1.3 5.5 4.4" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
 };
 
@@ -91,6 +92,9 @@ export default function AppShell({
                     <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" /><path d="m9 12 2 2 4-4" /></svg>Admin console
                   </Link>
                 )}
+                <Link href="/team" className={`nav ${pathname.startsWith("/team") ? "is-active" : ""}`}>
+                  <svg viewBox="0 0 24 24">{icons.team}</svg>Team
+                </Link>
                 <Link href="/billing" className={`nav ${pathname.startsWith("/billing") ? "is-active" : ""}`}>
                   <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></svg>Billing <span className="chip" style={{ marginLeft: "auto", textTransform: "capitalize" }}>{user.plan}</span>
                 </Link>

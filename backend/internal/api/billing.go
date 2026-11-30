@@ -219,7 +219,9 @@ func billingView(db *store.DB, orgID string) map[string]any {
 		}
 	}
 	cp := *sub
+	members, pending, seatLimit := seatInfo(db, orgID, time.Now())
 	return map[string]any{"subscription": cp, "plan": p, "usage": u, "invoices": invoices,
+		"seats":            map[string]int{"members": members, "pending": pending, "limit": seatLimit},
 		"nextInvoiceCents": map[bool]int{true: 0, false: priceCents(p, sub.Interval, sub.Seats)}[sub.CancelAtPeriodEnd || p.ContactSales]}
 }
 
@@ -261,6 +263,24 @@ func (a *API) changePlan(w http.ResponseWriter, r *http.Request) {
 	if p.MaxSeats > 0 && in.Seats > p.MaxSeats {
 		writeErr(w, 400, fmt.Sprintf("the %s plan allows up to %d seats", p.Name, p.MaxSeats))
 		return
+	}
+	u0, okm := a.requireManager(w, r)
+	if !okm {
+		return
+	}
+	if p.SeatPriceMonthly > 0 {
+		var members int
+		a.st.Read(func(db *store.DB) {
+			for _, x := range db.Users {
+				if x.OrgID == u0.OrgID {
+					members++
+				}
+			}
+		})
+		if in.Seats < members {
+			writeErr(w, 400, fmt.Sprintf("Your team has %d members, so you need at least %d seats. Remove people on the Team page first.", members, members))
+			return
+		}
 	}
 	if a.dodoEnabled() {
 		a.changePlanDodo(w, r, p, in.Seats, in.Interval)
@@ -323,7 +343,10 @@ func (a *API) changePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) resumePlan(w http.ResponseWriter, r *http.Request) {
-	u := userFrom(r)
+	u, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
 	var sub store.Subscription
 	_ = a.st.Write(func(db *store.DB) error { sub = *ensureSub(db, u.OrgID, time.Now()); return nil })
 	if a.dodoEnabled() && sub.Provider == "dodo" && sub.ProviderSubscriptionID != "" {

@@ -13,6 +13,7 @@ export interface User {
   hasApiToken: boolean;
   isAdmin: boolean;
   plan: string;
+  role: "owner" | "admin" | "member";
 }
 
 export interface Plan {
@@ -69,6 +70,7 @@ export interface Billing {
   invoices: Invoice[];
   nextInvoiceCents: number;
   paymentsProvider: "dodo" | "manual";
+  seats: { members: number; pending: number; limit: number };
 }
 
 export const money = (cents: number) => `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: cents % 100 ? 2 : 0 })}`;

@@ -132,6 +132,33 @@ db '.subscriptions | map({orgId, plan, status})'
 
 ---
 
+## 3b. Team invites, roles and seats
+
+The step-by-step walkthrough is in [local-setup.md §6.2–6.5](local-setup.md#62-invite-a-new-teammate-owner--bob). Run it, then confirm:
+
+| # | Check | Expected |
+|---|---|---|
+| 3b.1 | Free team seat limit | 10 seats; members + pending invites count toward it |
+| 3b.2 | Team plan seat limit | Equals purchased seats; inviting past it gives 402 "All N seats are used or invited" |
+| 3b.3 | Buying fewer seats than members | 400 "Your team has N members, so you need at least N seats" |
+| 3b.4 | Members can't manage | Member → invite or billing change gives 403 |
+| 3b.5 | Admins | Can invite members and remove members; can't grant admin/owner (403) |
+| 3b.6 | Last owner | Can't be demoted or removed (409) |
+| 3b.7 | Invite links | Single use; revoked → "revoked"; resend invalidates the old link; expire after 7 days |
+| 3b.8 | Existing accounts | Must sign in as the invited email; someone else signed in → refused |
+| 3b.9 | Removal | Removed person keeps their login in a new Free workspace and loses access to the team's projects (404) |
+| 3b.10 | Email | With SMTP configured, the invite arrives in Mailpit with the accept link; without it, the link is shown to copy |
+
+**Data check**
+```bash
+db '.users | map({email, role, orgId})'
+db '.invites | map({email, role, acceptedAt, revokedAt, emailSent})'
+db '[.usage[] | select(.kind|startswith("member_")) | .kind]'
+```
+- [ ] Only `tokenHash` is stored for invites (no raw tokens).
+
+---
+
 ## 4. Projects and scanning (as Alice)
 
 | # | Steps | Expected |
@@ -404,6 +431,7 @@ ls backend/data/projects/*/etc 2>/dev/null; ls backend/data/etc 2>/dev/null || e
 | 1 Marketing & leads | ☐ | |
 | 2 Pricing | ☐ | |
 | 3 Accounts & admin role | ☐ | |
+| 3b Team invites & seats | ☐ | |
 | 4 Projects & scanning | ☐ | |
 | 5 Findings, triage, autofix | ☐ | |
 | 6 Dependencies | ☐ | |

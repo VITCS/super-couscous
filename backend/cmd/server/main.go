@@ -6,6 +6,10 @@
 //	BUGSENTRY_ADMIN_EMAILS comma-separated emails with platform-admin access
 //	BUGSENTRY_APP_URL      public URL of the web app (default http://localhost:3000)
 //
+// Email for team invites (optional; without SMTP_HOST invite links are shown to copy):
+//
+//	SMTP_HOST, SMTP_PORT (default 587), SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM
+//
 // Dodo Payments (optional; without DODO_API_KEY billing runs in manual mode):
 //
 //	DODO_API_KEY                 API key (dodo_test_… or dodo_live_…)
@@ -28,6 +32,7 @@ import (
 
 	"bugsentry/internal/api"
 	"bugsentry/internal/dodo"
+	"bugsentry/internal/mail"
 	"bugsentry/internal/store"
 )
 
@@ -65,6 +70,16 @@ func main() {
 		log.Fatalf("open store: %v", err)
 	}
 	app := api.New(st, loadSecret(dir), strings.Split(os.Getenv("BUGSENTRY_ADMIN_EMAILS"), ","))
+	app.WithAppURL(env("BUGSENTRY_APP_URL", "http://localhost:3000"))
+	mc := mail.Config{Host: os.Getenv("SMTP_HOST"), Port: os.Getenv("SMTP_PORT"), Username: os.Getenv("SMTP_USERNAME"),
+		Password: os.Getenv("SMTP_PASSWORD"), From: env("SMTP_FROM", "BugSentry <no-reply@bugsentry.local>")}
+	if mc.Host == "" {
+		mc.From = ""
+		log.Print("email: disabled (set SMTP_HOST to email invites; links are shown in the app)")
+	} else {
+		log.Printf("email: SMTP via %s", mc.Host)
+	}
+	app.WithMail(mc)
 	if key := os.Getenv("DODO_API_KEY"); key != "" {
 		mode := env("DODO_MODE", "test")
 		if os.Getenv("DODO_MODE") == "" && strings.HasPrefix(key, "dodo_live_") {

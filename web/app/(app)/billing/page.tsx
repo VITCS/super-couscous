@@ -114,7 +114,7 @@ export default function BillingPage() {
                   <div className="assist">Your plan ends on {fmtDate(sub.currentPeriodEnd)} and moves to Free. <button className="btn btn--sm" onClick={resume}>Keep {b.plan.name}</button></div>
                 )}
                 <div className="row">
-                  {b.plan.id === "free" && <button className="btn btn--primary" onClick={() => setChoice({ plan: "team", seats: 3, interval: "month" })}>Upgrade to Team</button>}
+                  {b.plan.id === "free" && <button className="btn btn--primary" onClick={() => setChoice({ plan: "team", seats: Math.max(3, b.seats.members), interval: "month" })}>Upgrade to Team</button>}
                   {b.plan.id === "team" && !sub.cancelAtPeriodEnd && <>
                     <button className="btn" onClick={() => setChoice({ plan: "team", seats: sub.seats, interval: sub.interval })}>Change seats</button>
                     <button className="btn btn--danger" disabled={busy} onClick={() => window.confirm("Cancel Team? You keep it until the end of this period, then move to Free.") && change({ plan: "free" }, "Cancellation scheduled")}>Cancel plan</button>
@@ -130,6 +130,7 @@ export default function BillingPage() {
                 <Meter label="Scans" used={b.usage.scans} max={b.plan.maxScansPerPeriod} />
                 <Meter label="Projects" used={b.usage.projects} max={b.plan.maxProjects} />
                 <Meter label="Custom rules" used={b.usage.customRules} max={b.plan.maxCustomRules} />
+                <Meter label="Seats (members + pending invites)" used={b.seats.members + b.seats.pending} max={b.seats.limit} />
                 <div className="row"><b>CLI / CI uploads</b><div className="spacer" />{b.plan.cliUpload ? <span className="chip chip--ok">Included</span> : <span className="chip">Team plan</span>}</div>
               </div>
             </div>
@@ -139,7 +140,7 @@ export default function BillingPage() {
             <div className="card">
               <div className="card__head"><h2>{b.plan.id === chosen.id ? "Change seats" : `Upgrade to ${chosen.name}`}</h2><button className="btn btn--ghost btn--sm" onClick={() => setChoice(null)}>Close</button></div>
               <div className="card__body" style={{ display: "grid", gap: 14, maxWidth: 520 }}>
-                <label className="field">Developer seats<input className="input" type="number" min={1} max={chosen.maxSeats > 0 ? chosen.maxSeats : undefined} value={choice.seats} onChange={(e) => setChoice({ ...choice, seats: Math.max(1, Number(e.target.value) || 1) })} /></label>
+                <label className="field">Developer seats <small>Your team has {b.seats.members} member{b.seats.members === 1 ? "" : "s"}{b.seats.pending ? ` and ${b.seats.pending} pending invite${b.seats.pending === 1 ? "" : "s"}` : ""}; you need at least {b.seats.members}.</small><input className="input" type="number" min={Math.max(1, b.seats.members)} max={chosen.maxSeats > 0 ? chosen.maxSeats : undefined} value={choice.seats} onChange={(e) => setChoice({ ...choice, seats: Math.max(1, Number(e.target.value) || 1) })} /></label>
                 <div className="seg" style={{ justifySelf: "start" }}>
                   <button className={choice.interval === "month" ? "is-active" : ""} onClick={() => setChoice({ ...choice, interval: "month" })}>Monthly {money(chosen.seatPriceMonthlyCents)}/seat</button>
                   <button className={choice.interval === "year" ? "is-active" : ""} onClick={() => setChoice({ ...choice, interval: "year" })}>Annual {money(chosen.seatPriceAnnualCents)}/seat/mo</button>

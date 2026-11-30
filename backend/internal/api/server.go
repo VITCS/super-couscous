@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"bugsentry/internal/mail"
 	"bugsentry/internal/store"
 )
 
@@ -18,7 +19,15 @@ type API struct {
 	secret []byte
 	admins map[string]struct{}
 	pay    PaymentsConfig
+	appURL string
+	mail   mail.Config
 }
+
+// WithAppURL sets the public web URL used in invite links.
+func (a *API) WithAppURL(u string) *API { a.appURL = strings.TrimRight(u, "/"); return a }
+
+// WithMail enables outgoing email (invites).
+func (a *API) WithMail(c mail.Config) *API { a.mail = c; return a }
 
 // New builds the API. adminEmails are granted platform-admin access.
 func New(st *store.Store, secret []byte, adminEmails []string) *API {
@@ -49,6 +58,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/registry", a.registry)
 	m.HandleFunc("GET /api/plans", a.listPlans)
 	m.HandleFunc("POST /api/webhooks/dodo", a.dodoWebhook)
+	m.HandleFunc("GET /api/invites/{token}", a.getInvite)
+	m.HandleFunc("POST /api/invites/{token}/accept", a.acceptInvite)
 
 	// authenticated
 	auth := func(h http.HandlerFunc) http.Handler { return a.requireAuth(h) }
@@ -89,6 +100,13 @@ func (a *API) Handler() http.Handler {
 	m.Handle("POST /api/billing/change", auth(a.changePlan))
 	m.Handle("POST /api/billing/resume", auth(a.resumePlan))
 	m.Handle("POST /api/billing/portal", auth(a.billingPortal))
+
+	m.Handle("GET /api/team", auth(a.listMembers))
+	m.Handle("POST /api/team/invites", auth(a.createInvite))
+	m.Handle("POST /api/team/invites/{id}/resend", auth(a.resendInvite))
+	m.Handle("DELETE /api/team/invites/{id}", auth(a.revokeInvite))
+	m.Handle("PUT /api/team/members/{id}", auth(a.updateMember))
+	m.Handle("DELETE /api/team/members/{id}", auth(a.removeMember))
 
 	admin := func(h http.HandlerFunc) http.Handler { return a.requireAdmin(h) }
 	m.Handle("GET /api/admin/overview", admin(a.adminOverview))

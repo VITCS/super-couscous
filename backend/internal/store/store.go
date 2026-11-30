@@ -25,6 +25,7 @@ type User struct {
 	PassHash    string    `json:"passHash"`
 	APIToken    string    `json:"apiTokenHash"`
 	IsAdmin     bool      `json:"isAdmin"`
+	Role        string    `json:"role"` // owner | admin | member (within the org)
 	LastLoginAt time.Time `json:"lastLoginAt,omitzero"`
 	LoginCount  int       `json:"loginCount"`
 	CreatedAt   time.Time `json:"createdAt"`
@@ -165,6 +166,27 @@ type DB struct {
 	Usage         []*UsageEvent   `json:"usage"`
 	Checkouts     []*Checkout     `json:"checkouts"`
 	WebhookIDs    []string        `json:"webhookIds"` // processed webhook-id values (dedupe)
+	Invites       []*Invite       `json:"invites"`
+}
+
+// Invite asks someone to join an org. Only the token's SHA-256 is stored.
+type Invite struct {
+	ID         string    `json:"id"`
+	OrgID      string    `json:"orgId"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"` // admin | member
+	TokenHash  string    `json:"tokenHash"`
+	InvitedBy  string    `json:"invitedBy"`
+	CreatedAt  time.Time `json:"createdAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
+	RevokedAt  time.Time `json:"revokedAt,omitzero"`
+	EmailSent  bool      `json:"emailSent"`
+}
+
+// Pending reports whether the invite can still be accepted.
+func (i *Invite) Pending(now time.Time) bool {
+	return i.AcceptedAt.IsZero() && i.RevokedAt.IsZero() && now.Before(i.ExpiresAt)
 }
 
 // Checkout is a hosted checkout session started with the payment provider.
@@ -206,6 +228,12 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.db.Policies == nil {
 		s.db.Policies = map[string]map[string]string{}
+	}
+	// Migration: users created before roles existed own their (single-user) org.
+	for _, u := range s.db.Users {
+		if u.Role == "" {
+			u.Role = "owner"
+		}
 	}
 	return s, nil
 }

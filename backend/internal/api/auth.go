@@ -124,10 +124,11 @@ type publicUser struct {
 	HasAPIToken bool   `json:"hasApiToken"`
 	IsAdmin     bool   `json:"isAdmin"`
 	Plan        string `json:"plan"`
+	Role        string `json:"role"`
 }
 
 func (a *API) public(u *store.User) publicUser {
-	pu := publicUser{ID: u.ID, Email: u.Email, Name: u.Name, OrgID: u.OrgID, HasAPIToken: u.APIToken != "", IsAdmin: u.IsAdmin}
+	pu := publicUser{ID: u.ID, Email: u.Email, Name: u.Name, OrgID: u.OrgID, HasAPIToken: u.APIToken != "", IsAdmin: u.IsAdmin, Role: u.Role}
 	_ = a.st.Write(func(db *store.DB) error {
 		for _, o := range db.Orgs {
 			if o.ID == u.OrgID {
@@ -165,7 +166,7 @@ func (a *API) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	salt := randomHex(16)
 	u := &store.User{ID: store.NewID("usr"), Email: in.Email, Name: strings.TrimSpace(in.Name), Salt: salt,
-		PassHash: hashPassword(in.Password, salt), IsAdmin: a.isAdminEmail(in.Email), CreatedAt: time.Now(),
+		PassHash: hashPassword(in.Password, salt), IsAdmin: a.isAdminEmail(in.Email), Role: "owner", CreatedAt: time.Now(),
 		LastLoginAt: time.Now(), LoginCount: 1}
 	org := &store.Org{ID: store.NewID("org"), Name: strings.TrimSpace(in.Org), CreatedAt: time.Now()}
 	u.OrgID = org.ID

@@ -118,7 +118,7 @@ func TestDodoPayments(t *testing.T) {
 	subData := func(qty int, extra map[string]any) map[string]any {
 		d := map[string]any{"payload_type": "Subscription", "subscription_id": "sub_1", "product_id": "pdt_team_month", "quantity": qty,
 			"status": "active", "customer": map[string]any{"customer_id": "cus_1", "email": "pay@bugsentry.test"},
-			"metadata": map[string]any{"org_id": orgID, "plan": "team", "interval": "month"},
+			"metadata":              map[string]any{"org_id": orgID, "plan": "team", "interval": "month"},
 			"previous_billing_date": time.Now().UTC().Format(time.RFC3339), "next_billing_date": trialEnd, "trial_period_days": 14}
 		for k, v := range extra {
 			d[k] = v

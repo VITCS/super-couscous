@@ -174,7 +174,10 @@ func (a *API) billingPortal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Payments aren't connected, so there is no billing portal.")
 		return
 	}
-	u := userFrom(r)
+	u, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
 	var customerID string
 	a.st.Read(func(db *store.DB) {
 		for _, s := range db.Subscriptions {

@@ -24,6 +24,14 @@
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "sandbox",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "scripts/sandbox.sh"
+      ],
+      "port": 3001
     }
   ]
 }

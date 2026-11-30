@@ -116,7 +116,7 @@ func Builtin() []Rule {
 		{ID: "python.eval-exec", Name: "Dynamic code execution", Severity: SevHigh, Languages: []string{"python"}, Category: "code",
 			Patterns: []string{`eval($X)`, `exec($X)`}, PatternNot: []string{`eval("...")`},
 			Message: "eval/exec on non-constant input can run arbitrary code. Use ast.literal_eval for data or remove dynamic execution.", CWE: "CWE-95", OWASP: "A03:2021 Injection"},
-		{ID: "python.subprocess-shell-true", Name: "Shell command with shell=True", Severity: SevHigh, Languages: []string{"python"}, Category: "code",
+		{ID: "python.subprocess-shell-true", Name: "OS command injection via shell", Severity: SevHigh, Languages: []string{"python"}, Category: "code",
 			Patterns: []string{`subprocess.$F(..., shell=True...)`, `os.system(...)`}, PatternNot: []string{`os.system("...")`},
 			Message: "Commands run through a shell can be injected. Pass an argument list and shell=False.", CWE: "CWE-78", OWASP: "A03:2021 Injection"},
 		{ID: "python.yaml-unsafe-load", Name: "Unsafe YAML load", Severity: SevHigh, Languages: []string{"python"}, Category: "code",

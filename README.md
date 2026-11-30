@@ -84,6 +84,10 @@ npm --prefix web run build
 
 For a manual release check, follow [docs/admin-verification-guide.md](docs/admin-verification-guide.md).
 
+**End-to-end sandbox:** `./scripts/sandbox.sh` runs the real API and web app against emulated GitHub, GitLab,
+Bitbucket, Dodo Payments and an email inbox, all local. See [docs/sandbox.md](docs/sandbox.md) and the latest
+[test report](docs/sandbox-e2e-report.md).
+
 ## Known limits
 
 - Storage is a single JSON file guarded by a mutex: fine for one instance, but swap in Postgres before real multi-user load.

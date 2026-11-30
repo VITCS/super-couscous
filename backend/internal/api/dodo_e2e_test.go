@@ -205,6 +205,9 @@ func TestDodoPayments(t *testing.T) {
 	if me3, _ := u.must(200, "GET", "/api/me", nil); me3["plan"] != "free" {
 		t.Fatalf("cancelled should downgrade to free, got %v", me3["plan"])
 	}
+	if b, _ := u.must(200, "GET", "/api/billing", nil); b["subscription"].(map[string]any)["provider"] != "manual" || b["subscription"].(map[string]any)["providerCustomerId"] != "cus_1" {
+		t.Fatalf("after cancellation Free must be self-billed but keep the Dodo customer: %v", b["subscription"])
+	}
 
 	// 10. Second upgrade: no second trial
 	u.must(200, "POST", "/api/billing/change", map[string]any{"plan": "team", "seats": 2, "interval": "year"})

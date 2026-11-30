@@ -4,3 +4,5 @@ web/node_modules/
 web/.next/
 .DS_Store
 .env
+.sandbox/
+web/.next-sandbox/

@@ -35,17 +35,23 @@ export default function BillingPage() {
       if (checkout === "cancelled") setNotice("Checkout was cancelled. You haven’t been charged.");
       if (checkout === "success") {
         // Dodo confirms the subscription by webhook; poll briefly until it lands.
-        setNotice("Payment received. Activating your plan…");
-        let tries = 0;
-        const startPlan = x.subscription.plan;
-        const timer = setInterval(async () => {
-          tries++;
-          const nx = await load().catch(() => null);
-          if ((nx && nx.subscription.plan !== startPlan) || tries >= 15) {
-            clearInterval(timer);
-            setNotice(nx && nx.subscription.plan !== startPlan ? `You’re on ${nx.plan.name} now. Thanks!` : "Still waiting for confirmation from Dodo Payments. Refresh in a minute; your plan updates automatically.");
-          }
-        }, 2000);
+        // Done once Dodo's webhook has put the org on a paid, Dodo-managed plan
+        // (it may already have arrived before this page loaded).
+        const activated = (b: Billing) => b.subscription.provider === "dodo" && b.plan.id !== "free";
+        if (activated(x)) {
+          setNotice(`You’re on ${x.plan.name} now. Thanks!`);
+        } else {
+          setNotice("Payment received. Activating your plan…");
+          let tries = 0;
+          const timer = setInterval(async () => {
+            tries++;
+            const nx = await load().catch(() => null);
+            if ((nx && activated(nx)) || tries >= 15) {
+              clearInterval(timer);
+              setNotice(nx && activated(nx) ? `You’re on ${nx.plan.name} now. Thanks!` : "Still waiting for confirmation from Dodo Payments. Refresh in a minute; your plan updates automatically.");
+            }
+          }, 2000);
+        }
       }
       window.history.replaceState(null, "", "/billing");
       const plan = q.get("plan");

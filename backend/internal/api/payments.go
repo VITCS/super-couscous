@@ -301,6 +301,9 @@ func (a *API) applyDodoEvent(db *store.DB, eventType string, d dodo.EventData) s
 			}
 			sub.Plan, sub.Status, sub.Interval, sub.Seats = "free", "active", "month", 1
 			sub.ProviderSubscriptionID, sub.ProductID, sub.CancelAtPeriodEnd = "", "", false
+			// Free is billed by BugSentry itself again, so its monthly period (and
+			// scan allowance) keeps rolling. The Dodo customer id is kept for re-subscribing.
+			sub.Provider = "manual"
 			sub.TrialEndsAt = time.Time{}
 			sub.CurrentPeriodStart, sub.CurrentPeriodEnd = now, addPeriod(now, "month")
 			sub.UpdatedAt = now

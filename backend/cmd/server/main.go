@@ -75,6 +75,16 @@ func loadSecret(dir string) []byte {
 	return key
 }
 
+// dodoClient honours DODO_API_BASE_URL (the local sandbox) when set.
+func dodoClient(key, mode string) *dodo.Client {
+	c := dodo.New(key, mode)
+	if u := os.Getenv("DODO_API_BASE_URL"); u != "" {
+		c.BaseURL = strings.TrimRight(u, "/")
+		log.Printf("payments: using Dodo API at %s", c.BaseURL)
+	}
+	return c
+}
+
 func main() {
 	addr := env("BUGSENTRY_ADDR", "127.0.0.1:8080")
 	dir := env("BUGSENTRY_DATA", "data")
@@ -133,7 +143,7 @@ func main() {
 			mode = "live"
 		}
 		cfg := api.PaymentsConfig{
-			Dodo:              dodo.New(key, mode),
+			Dodo:              dodoClient(key, mode),
 			WebhookSecret:     os.Getenv("DODO_WEBHOOK_SECRET"),
 			ProductTeamMonth:  os.Getenv("DODO_PRODUCT_TEAM_MONTHLY"),
 			ProductTeamAnnual: os.Getenv("DODO_PRODUCT_TEAM_ANNUAL"),

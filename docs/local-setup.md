@@ -52,6 +52,9 @@ npm --prefix web run build
 ```
 The build should finish with no errors.
 
+> **Want everything wired up without any accounts?** `./scripts/sandbox.sh` starts BugSentry against
+> emulated GitHub, GitLab, Bitbucket, Dodo Payments and an email inbox. See [sandbox.md](sandbox.md).
+
 ## 4. Start the app
 
 Option A, one command:

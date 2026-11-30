@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const API_ORIGIN = process.env.BUGSENTRY_API_ORIGIN ?? "http://127.0.0.1:8080";
 
 const nextConfig: NextConfig = {
+  // separate build folders let the sandbox build run alongside `next dev`
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
   cacheComponents: true,
   partialPrefetching: true,
   async rewrites() {

@@ -20,18 +20,18 @@ type API struct {
 	admins map[string]struct{}
 	pay    PaymentsConfig
 	appURL string
-	mail   mail.Config
+	mail   mail.Sender
 }
 
 // WithAppURL sets the public web URL used in invite links.
 func (a *API) WithAppURL(u string) *API { a.appURL = strings.TrimRight(u, "/"); return a }
 
 // WithMail enables outgoing email (invites).
-func (a *API) WithMail(c mail.Config) *API { a.mail = c; return a }
+func (a *API) WithMail(s mail.Sender) *API { a.mail = s; return a }
 
 // New builds the API. adminEmails are granted platform-admin access.
 func New(st *store.Store, secret []byte, adminEmails []string) *API {
-	a := &API{st: st, secret: secret, admins: map[string]struct{}{}}
+	a := &API{st: st, secret: secret, admins: map[string]struct{}{}, mail: mail.Config{}}
 	for _, e := range adminEmails {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
 			a.admins[e] = struct{}{}
@@ -53,6 +53,9 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/auth/signup", a.signup)
 	m.HandleFunc("POST /api/auth/login", a.login)
 	m.HandleFunc("POST /api/auth/logout", a.logout)
+	m.HandleFunc("POST /api/auth/verify-email", a.verifyEmail)
+	m.HandleFunc("POST /api/auth/forgot-password", a.forgotPassword)
+	m.HandleFunc("POST /api/auth/reset-password", a.resetPassword)
 	m.HandleFunc("POST /api/leads/{kind}", a.createLead)
 	m.HandleFunc("POST /api/playground/run", a.playgroundRun)
 	m.HandleFunc("GET /api/registry", a.registry)
@@ -64,6 +67,7 @@ func (a *API) Handler() http.Handler {
 	// authenticated
 	auth := func(h http.HandlerFunc) http.Handler { return a.requireAuth(h) }
 	m.Handle("GET /api/me", auth(a.me))
+	m.Handle("POST /api/auth/resend-verification", auth(a.resendVerification))
 	m.Handle("POST /api/me/api-token", auth(a.rotateAPIToken))
 	m.Handle("GET /api/dashboard", auth(a.dashboard))
 

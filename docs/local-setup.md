@@ -42,7 +42,7 @@ You should see `ok` for four packages:
 | Package | Covers |
 |---|---|
 | `internal/engine` | Scanner rules, secret redaction, dependency reachability, autofix |
-| `internal/api` | Full API flow, team invites and seats (`TestTeamInvites`), Dodo checkout and webhooks against a fake Dodo (`TestDodoPayments`) |
+| `internal/api` | Full API flow, team invites and seats (`TestTeamInvites`), email verification and password reset (`TestEmailVerificationAndPasswordReset`), Dodo checkout and webhooks against a fake Dodo (`TestDodoPayments`) |
 | `internal/dodo` | Webhook signature verification |
 | `internal/mail` | SMTP delivery and header-injection safety |
 
@@ -74,6 +74,10 @@ BugSentry API listening on http://127.0.0.1:8080 (data: data)
 ```
 Open http://localhost:3000.
 
+> **No email configured?** Verification and password-reset links are printed in the API log
+> instead, for example `email disabled — "Verify your email for BugSentry" for you@…: http://localhost:3000/verify-email/…`.
+> Copy the link into the browser. (Invite links are also shown in the Team page.)
+
 ### Optional: real invite emails with Mailpit
 Mailpit is a local fake inbox: nothing leaves your machine.
 ```bash
@@ -102,9 +106,13 @@ You'll use three people. Keep each in its own browser profile or private window 
 
 Tick each box as you go. If a step fails, check the API terminal: every request is logged with its status.
 
-### 6.1 Sign up and scan (owner)
+### 6.1 Sign up, verify email and scan (owner)
 - [ ] http://localhost:3000/signup → name `Olive`, team `Olive Co`, admin@bugsentry.test → **Create account**.
-- [ ] The sidebar shows **Team**, **Billing · Free** and **Admin console**.
+- [ ] A yellow banner says "Please verify admin@bugsentry.test". The sidebar shows **Team**, **Billing · Free** and **Admin console**.
+- [ ] While unverified: Team → invite someone, or Settings → **Generate token** → "Verify your email address first".
+- [ ] Click **Resend link** right away → "Link sent recently. Try again in a minute."
+- [ ] Open the verification link (Mailpit inbox, or the API log) → "Email verified ✓". The banner is gone after you go back.
+- [ ] Open the same link again → "This link has already been used…".
 - [ ] **Scan the sample project** → about 28 findings (9 critical).
 - [ ] Open "Unsafe YAML load" → **Apply fix** → it moves to *Fixed*.
 - [ ] Open "Prototype pollution in minimist" → reason `build only`, tick **Remember**, then **Ignore**.
@@ -158,7 +166,15 @@ BUGSENTRY_TOKEN=<token> BUGSENTRY_URL=http://localhost:8080 backend/bin/bugsentr
 ```
 - [ ] It prints a critical SQL injection with `exit=1`. **cli-demo** appears under Projects for the whole team.
 
-### 6.8 Restart keeps everything
+### 6.8 Forgot and reset password (owner)
+- [ ] Sign out → /login → **Forgot password?** → enter admin@bugsentry.test → "If an account exists for that email, we've sent a link…".
+- [ ] Try an email that has no account → exactly the same message (no account is revealed) and no email is sent.
+- [ ] Open the reset link (Mailpit, or the API log) → set a new password twice → "Password updated ✓", and you're signed in.
+- [ ] Sessions in other browsers/windows for this user are signed out on their next request.
+- [ ] The old password no longer works; the new one does. The reset link can't be used twice.
+- [ ] With Mailpit, a "Your BugSentry password was changed" notice arrives.
+
+### 6.9 Restart keeps everything
 - [ ] Stop the app (Ctrl+C) and start it again. You're still signed in, and the team, invites, findings, plan and invoices are unchanged.
 
 ## 7. Look at the stored data (optional)
@@ -189,5 +205,7 @@ The next start creates a fresh, empty database.
 | Invite email not in Mailpit | API log should say `email: SMTP via 127.0.0.1`. Check `docker ps` shows mailpit and that `SMTP_PORT=1025` |
 | Invite link points to the wrong host | Set `BUGSENTRY_APP_URL` to the URL you open in the browser |
 | "Sign in as … to accept" | You're signed in as someone else, or the invited email already has an account: sign in as the invited email |
+| Can't find the verification or reset email | Without SMTP the link is in the API log (`email disabled — …`). Links expire (verify 48 h, reset 1 h) and only the newest one works |
+| "Verify your email address first" | Open the verification link, or use **Resend link** in the yellow banner (once per minute) |
 | Upgrade says you need more seats | Seats can't be lower than your current member count. Remove people on Team first |
 | Everyone got signed out after a restart | `BUGSENTRY_SECRET` changed, or `backend/data/secret.key` was deleted |

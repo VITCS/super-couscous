@@ -66,7 +66,8 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(st, []byte("test-secret-test-secret-test-secret"), []string{"admin@bugsentry.test"}).Handler())
+	mb := &mailbox{}
+	srv := httptest.NewServer(New(st, []byte("test-secret-test-secret-test-secret"), []string{"admin@bugsentry.test"}).WithMail(mb).Handler())
 	defer srv.Close()
 
 	anon := newClient(t, srv.URL)
@@ -81,6 +82,7 @@ func TestEndToEnd(t *testing.T) {
 	// --- user signs up: Free plan by default
 	u := newClient(t, srv.URL)
 	u.must(201, "POST", "/api/auth/signup", map[string]string{"email": "dev@bugsentry.test", "password": "password-123", "name": "Dev", "org": "Dev Team"})
+	verifyEmail(t, u, mb, "dev@bugsentry.test")
 	me, _ := u.must(200, "GET", "/api/me", nil)
 	if me["plan"] != "free" || me["isAdmin"] != false {
 		t.Fatalf("unexpected me: %v", me)
@@ -164,6 +166,7 @@ func TestEndToEnd(t *testing.T) {
 	// --- admin
 	ad := newClient(t, srv.URL)
 	ad.must(201, "POST", "/api/auth/signup", map[string]string{"email": "admin@bugsentry.test", "password": "password-123", "name": "Admin"})
+	verifyEmail(t, ad, mb, "admin@bugsentry.test")
 	ov, _ := ad.must(200, "GET", "/api/admin/overview", nil)
 	if num(ov["users"]) != 2 || num(ov["byPlan"].(map[string]any)["team"]) != 1 || num(ov["leads"].(map[string]any)["demo"]) != 1 {
 		t.Fatalf("unexpected overview: %v", ov)

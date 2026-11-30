@@ -110,6 +110,7 @@ export default function AppShell({
           </div>
         </aside>
         <main className="main">
+          {user && !user.emailVerified && <VerifyBanner email={user.email} />}
           <div className="topbar">
             <div>
               <h1>{title}</h1>
@@ -121,6 +122,25 @@ export default function AppShell({
         </main>
       </div>
     </UserCtx.Provider>
+  );
+}
+
+function VerifyBanner({ email }: { email: string }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "wait" | "error">("idle");
+  async function resend() {
+    setState("sending");
+    const r = await fetch("/api/auth/resend-verification", { method: "POST" });
+    setState(r.ok ? "sent" : r.status === 429 ? "wait" : "error");
+  }
+  return (
+    <div className="verify-banner" role="status">
+      <span>Please verify <b>{email}</b>. Until then you can’t invite people, change billing or create API tokens.</span>
+      <span className="spacer" />
+      {state === "sent" ? <span>New link sent. Check your inbox.</span>
+        : state === "wait" ? <span>Link sent recently. Try again in a minute.</span>
+        : state === "error" ? <span>Couldn’t send. Try again later.</span>
+        : <button className="btn btn--sm" onClick={resend} disabled={state === "sending"}>Resend link</button>}
+    </div>
   );
 }
 

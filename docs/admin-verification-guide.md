@@ -132,6 +132,29 @@ db '.subscriptions | map({orgId, plan, status})'
 
 ---
 
+## 3a. Email verification and password reset
+
+Walkthrough: [local-setup.md §6.1 and §6.8](local-setup.md#61-sign-up-verify-email-and-scan-owner). Then confirm:
+
+| # | Check | Expected |
+|---|---|---|
+| 3a.1 | New sign-up | `emailVerified: false`, verification email (or API-log link) sent, yellow banner shown |
+| 3a.2 | Unverified limits | Team invites, billing changes, the billing portal and API tokens return 403 `email_unverified`; scanning and triage still work |
+| 3a.3 | Verification link | Works signed in or out; single use; expires after 48 hours; resend is limited to once per minute and replaces the old link |
+| 3a.4 | Invited users | Accepting an invite marks the email verified (the link proved the inbox) |
+| 3a.5 | Forgot password | Same response whether or not the email exists; one email per minute at most; link valid 1 hour |
+| 3a.6 | Reset | Needs 8+ characters; link single use; signs in the user; **signs out every other session**; old password stops working; a "password was changed" email is sent |
+| 3a.7 | Existing accounts | Accounts created before this feature are treated as verified |
+
+**Data check**
+```bash
+db '.users | map({email, emailVerifiedAt, sessionVersion})'
+db '.emailTokens | map({kind, email, used: (.usedAt != null), expiresAt})'
+```
+- [ ] Only `tokenHash` is stored for these links, never the raw token.
+
+---
+
 ## 3b. Team invites, roles and seats
 
 The step-by-step walkthrough is in [local-setup.md §6.2–6.5](local-setup.md#62-invite-a-new-teammate-owner--bob). Run it, then confirm:
@@ -431,6 +454,7 @@ ls backend/data/projects/*/etc 2>/dev/null; ls backend/data/etc 2>/dev/null || e
 | 1 Marketing & leads | ☐ | |
 | 2 Pricing | ☐ | |
 | 3 Accounts & admin role | ☐ | |
+| 3a Email verification & reset | ☐ | |
 | 3b Team invites & seats | ☐ | |
 | 4 Projects & scanning | ☐ | |
 | 5 Findings, triage, autofix | ☐ | |

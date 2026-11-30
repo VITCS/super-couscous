@@ -39,7 +39,10 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         )}
         <label className="field">Work email<input className="input" type="email" name="email" autoComplete="email" required /></label>
         <label className="field">
-          Password {signup && <small>At least 8 characters</small>}
+          <span className="row" style={{ justifyContent: "space-between" }}>
+            <span>Password {signup && <small>At least 8 characters</small>}</span>
+            {!signup && <Link href="/forgot-password" style={{ fontWeight: 400, fontSize: 13 }}>Forgot password?</Link>}
+          </span>
           <input className="input" type="password" name="password" minLength={signup ? 8 : undefined} autoComplete={signup ? "new-password" : "current-password"} required />
         </label>
         <button className="btn btn--primary" disabled={busy} type="submit">{busy ? "Please wait…" : signup ? "Create account" : "Sign in"}</button>

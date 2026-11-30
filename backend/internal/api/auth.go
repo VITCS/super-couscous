@@ -43,37 +43,55 @@ func sha(s string) string {
 
 type claims struct {
 	UID string `json:"u"`
+	Ver int    `json:"v"`
 	Exp int64  `json:"e"`
 }
 
-func (a *API) sign(uid string) string {
-	payload, _ := json.Marshal(claims{UID: uid, Exp: time.Now().Add(sessionTTL).Unix()})
+// sign issues a session token bound to the user's current SessionVersion.
+func (a *API) sign(u *store.User) string {
+	payload, _ := json.Marshal(claims{UID: u.ID, Ver: u.SessionVersion, Exp: time.Now().Add(sessionTTL).Unix()})
 	p := base64.RawURLEncoding.EncodeToString(payload)
 	mac := hmac.New(sha256.New, a.secret)
 	mac.Write([]byte(p))
 	return p + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (a *API) verify(tok string) (string, bool) {
+// verify checks the token signature and expiry and returns its claims.
+func (a *API) verify(tok string) (claims, bool) {
+	var c claims
 	p, sig, ok := strings.Cut(tok, ".")
 	if !ok {
-		return "", false
+		return c, false
 	}
 	mac := hmac.New(sha256.New, a.secret)
 	mac.Write([]byte(p))
 	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(sig), []byte(want)) {
-		return "", false
+		return c, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(p)
 	if err != nil {
-		return "", false
+		return c, false
 	}
-	var c claims
 	if json.Unmarshal(raw, &c) != nil || time.Now().Unix() > c.Exp {
-		return "", false
+		return c, false
 	}
-	return c.UID, true
+	return c, true
+}
+
+// sessionUser resolves a session token to a user, rejecting revoked sessions. Caller holds a lock.
+func (a *API) sessionUser(db *store.DB, tok string) *store.User {
+	c, ok := a.verify(tok)
+	if !ok {
+		return nil
+	}
+	for _, u := range db.Users {
+		if u.ID == c.UID && u.SessionVersion == c.Ver {
+			cp := *u
+			return &cp
+		}
+	}
+	return nil
 }
 
 func (a *API) requireAuth(next http.HandlerFunc) http.Handler {
@@ -97,15 +115,7 @@ func (a *API) requireAuth(next http.HandlerFunc) http.Handler {
 				}
 				return
 			}
-			if uid, ok := a.verify(tok); ok {
-				for _, u := range db.Users {
-					if u.ID == uid {
-						cp := *u
-						user = &cp
-						return
-					}
-				}
-			}
+			user = a.sessionUser(db, tok)
 		})
 		if user == nil {
 			writeErr(w, http.StatusUnauthorized, "authentication required")
@@ -116,19 +126,20 @@ func (a *API) requireAuth(next http.HandlerFunc) http.Handler {
 }
 
 type publicUser struct {
-	ID          string `json:"id"`
-	Email       string `json:"email"`
-	Name        string `json:"name"`
-	OrgID       string `json:"orgId"`
-	OrgName     string `json:"orgName"`
-	HasAPIToken bool   `json:"hasApiToken"`
-	IsAdmin     bool   `json:"isAdmin"`
-	Plan        string `json:"plan"`
-	Role        string `json:"role"`
+	ID            string `json:"id"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	OrgID         string `json:"orgId"`
+	OrgName       string `json:"orgName"`
+	HasAPIToken   bool   `json:"hasApiToken"`
+	IsAdmin       bool   `json:"isAdmin"`
+	Plan          string `json:"plan"`
+	Role          string `json:"role"`
+	EmailVerified bool   `json:"emailVerified"`
 }
 
 func (a *API) public(u *store.User) publicUser {
-	pu := publicUser{ID: u.ID, Email: u.Email, Name: u.Name, OrgID: u.OrgID, HasAPIToken: u.APIToken != "", IsAdmin: u.IsAdmin, Role: u.Role}
+	pu := publicUser{ID: u.ID, Email: u.Email, Name: u.Name, OrgID: u.OrgID, HasAPIToken: u.APIToken != "", IsAdmin: u.IsAdmin, Role: u.Role, EmailVerified: !u.EmailVerifiedAt.IsZero()}
 	_ = a.st.Write(func(db *store.DB) error {
 		for _, o := range db.Orgs {
 			if o.ID == u.OrgID {
@@ -170,6 +181,7 @@ func (a *API) signup(w http.ResponseWriter, r *http.Request) {
 		LastLoginAt: time.Now(), LoginCount: 1}
 	org := &store.Org{ID: store.NewID("org"), Name: strings.TrimSpace(in.Org), CreatedAt: time.Now()}
 	u.OrgID = org.ID
+	var verifyToken string
 	err := a.st.Write(func(db *store.DB) error {
 		for _, x := range db.Users {
 			if x.Email == in.Email {
@@ -179,13 +191,17 @@ func (a *API) signup(w http.ResponseWriter, r *http.Request) {
 		db.Users = append(db.Users, u)
 		db.Orgs = append(db.Orgs, org)
 		ensureSub(db, org.ID, time.Now())
+		verifyToken = issueEmailToken(db, u, "verify", verifyTTL, time.Now())
 		return nil
 	})
 	if err != nil {
 		writeErr(w, 409, "an account with this email already exists")
 		return
 	}
-	tok := a.sign(u.ID)
+	if verifyToken != "" {
+		a.sendVerification(u, verifyToken)
+	}
+	tok := a.sign(u)
 	setSession(w, r, tok, int(sessionTTL.Seconds()))
 	writeJSON(w, 201, map[string]any{"token": tok, "user": a.public(u)})
 }
@@ -224,7 +240,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	tok := a.sign(user.ID)
+	tok := a.sign(user)
 	setSession(w, r, tok, int(sessionTTL.Seconds()))
 	writeJSON(w, 200, map[string]any{"token": tok, "user": a.public(user)})
 }
@@ -245,6 +261,9 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) rotateAPIToken(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	if !requireVerified(w, u) {
+		return
+	}
 	tok := apiPrefix + randomHex(24)
 	_ = a.st.Write(func(db *store.DB) error {
 		for _, x := range db.Users {

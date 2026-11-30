@@ -10,11 +10,14 @@ import (
 
 func TestTeamInvites(t *testing.T) {
 	st, _ := store.Open(t.TempDir())
-	srv := httptest.NewServer(New(st, []byte("test-secret-test-secret-test-secret"), nil).WithAppURL("http://app.test").Handler())
+	mb := &mailbox{}
+	srv := httptest.NewServer(New(st, []byte("test-secret-test-secret-test-secret"), nil).WithAppURL("http://app.test").WithMail(mb).Handler())
 	defer srv.Close()
 
 	owner := newClient(t, srv.URL)
 	owner.must(201, "POST", "/api/auth/signup", map[string]string{"email": "owner@bugsentry.test", "password": "password-123", "name": "Olive", "org": "Olive Co"})
+	owner.must(403, "POST", "/api/team/invites", map[string]string{"email": "early@bugsentry.test"}) // unverified owners can't invite
+	verifyEmail(t, owner, mb, "owner@bugsentry.test")
 	sample, _ := owner.must(201, "POST", "/api/projects/sample", nil)
 	pid := sample["project"].(map[string]any)["id"].(string)
 
@@ -27,7 +30,7 @@ func TestTeamInvites(t *testing.T) {
 	// --- invite a new person, accept by creating an account
 	inv, _ := owner.must(201, "POST", "/api/team/invites", map[string]string{"email": "Bob@BugSentry.test", "role": "member"})
 	link := inv["link"].(string)
-	if !strings.HasPrefix(link, "http://app.test/invite/") || inv["emailSent"] != false {
+	if !strings.HasPrefix(link, "http://app.test/invite/") || inv["emailSent"] != true || mb.count("bob@bugsentry.test", "invited you") != 1 {
 		t.Fatalf("invite: %v", inv)
 	}
 	token := strings.TrimPrefix(link, "http://app.test/invite/")

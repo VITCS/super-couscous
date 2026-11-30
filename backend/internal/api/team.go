@@ -23,10 +23,14 @@ var (
 // canManage reports whether a user may manage the team and billing.
 func canManage(u *store.User) bool { return u.Role == "owner" || u.Role == "admin" }
 
+// requireManager allows owners and admins with a verified email.
 func (a *API) requireManager(w http.ResponseWriter, r *http.Request) (*store.User, bool) {
 	u := userFrom(r)
 	if !canManage(u) {
 		writeErr(w, http.StatusForbidden, "Only owners and admins can do this. Ask an owner of your team.")
+		return nil, false
+	}
+	if !requireVerified(w, u) {
 		return nil, false
 	}
 	return u, true
@@ -445,16 +449,7 @@ func (a *API) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	// optional session
 	var current *store.User
 	if c, err := r.Cookie("bs_session"); err == nil {
-		if uid, ok := a.verify(c.Value); ok {
-			a.st.Read(func(db *store.DB) {
-				for _, u := range db.Users {
-					if u.ID == uid {
-						cp := *u
-						current = &cp
-					}
-				}
-			})
-		}
+		a.st.Read(func(db *store.DB) { current = a.sessionUser(db, c.Value) })
 	}
 	token := r.PathValue("token")
 	var joined *store.User
@@ -505,6 +500,9 @@ func (a *API) acceptInvite(w http.ResponseWriter, r *http.Request) {
 				return &LimitError{"Your current workspace has a paid plan. Cancel it on the Billing page before joining another team."}
 			}
 			existing.OrgID, existing.Role, existing.APIToken = inv.OrgID, inv.Role, ""
+			if existing.EmailVerifiedAt.IsZero() {
+				existing.EmailVerifiedAt = now
+			}
 			joined = existing
 		default:
 			if len(in.Password) < 8 {
@@ -517,7 +515,7 @@ func (a *API) acceptInvite(w http.ResponseWriter, r *http.Request) {
 			salt := randomHex(16)
 			joined = &store.User{ID: store.NewID("usr"), Email: inv.Email, Name: name, OrgID: inv.OrgID, Role: inv.Role,
 				Salt: salt, PassHash: hashPassword(in.Password, salt), IsAdmin: a.isAdminEmail(inv.Email),
-				CreatedAt: now, LastLoginAt: now, LoginCount: 1}
+				CreatedAt: now, LastLoginAt: now, LoginCount: 1, EmailVerifiedAt: now} // the invite link proved the inbox
 			db.Users = append(db.Users, joined)
 		}
 		inv.AcceptedAt = now
@@ -533,7 +531,7 @@ func (a *API) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	tok := a.sign(joined.ID)
+	tok := a.sign(joined)
 	setSession(w, r, tok, int(sessionTTL.Seconds()))
 	writeJSON(w, 200, map[string]any{"token": tok, "user": a.public(joined)})
 }

@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+// Sender sends email. Config is the SMTP implementation; tests use a recorder.
+type Sender interface {
+	Enabled() bool
+	Send(to, subject, body string) (bool, error)
+}
+
 // Config holds SMTP settings. Host empty = email disabled.
 type Config struct {
 	Host     string

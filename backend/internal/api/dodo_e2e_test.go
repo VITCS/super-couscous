@@ -66,7 +66,8 @@ func TestDodoPayments(t *testing.T) {
 	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("dodo-webhook-test-secret-0123456"))
 	st, _ := store.Open(t.TempDir())
 	client := &dodo.Client{BaseURL: dodoSrv.URL, APIKey: "dodo_test_key", HTTP: dodoSrv.Client()}
-	app := New(st, []byte("test-secret-test-secret-test-secret"), nil).WithPayments(PaymentsConfig{
+	mb := &mailbox{}
+	app := New(st, []byte("test-secret-test-secret-test-secret"), nil).WithMail(mb).WithPayments(PaymentsConfig{
 		Dodo: client, WebhookSecret: secret, ProductTeamMonth: "pdt_team_month", ProductTeamAnnual: "pdt_team_year", AppURL: "http://app.test",
 	})
 	srv := httptest.NewServer(app.Handler())
@@ -75,6 +76,7 @@ func TestDodoPayments(t *testing.T) {
 	u := newClient(t, srv.URL)
 	me, _ := u.must(201, "POST", "/api/auth/signup", map[string]string{"email": "pay@bugsentry.test", "password": "password-123", "name": "Payer"})
 	orgID := me["user"].(map[string]any)["orgId"].(string)
+	verifyEmail(t, u, mb, "pay@bugsentry.test")
 
 	// 1. Upgrade -> hosted checkout (plan not active until webhook)
 	co, _ := u.must(200, "POST", "/api/billing/change", map[string]any{"plan": "team", "seats": 4, "interval": "month"})

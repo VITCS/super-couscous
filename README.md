@@ -41,6 +41,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | Subscriptions: upgrade, trial, seats (prorated), cancel at period end, resume, renewals and invoices | `/billing` |
 | Usage metering and enforced plan limits (projects, scans per period, custom rules, CLI upload) | `store.UsageEvent`, `checkLimit` (HTTP 402) |
 | Admin console: MRR, orgs and plans (comp/override, end period), users, usage events, invoices, leads | `/admin` (emails in `BUGSENTRY_ADMIN_EMAILS`) |
+| Email verification (gates invites, billing and API tokens) and password reset (signs out other sessions) | `/verify-email/[token]`, `/forgot-password`, `/reset-password/[token]`, `api/accounts.go` |
 | Teams: invite by link or email, owner/admin/member roles, remove/leave, seats enforced by plan | `/team`, `/invite/[token]`, `api/team.go` |
 | Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 

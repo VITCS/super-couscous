@@ -181,3 +181,6 @@ label.field small { color: var(--text-2); font-weight: 400; }
   .grid2 { grid-template-columns: 1fr; }
   .table th:nth-child(n+4), .table td:nth-child(n+4) { display: none; }
 }
+
+.verify-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 32px 0; padding: 10px 14px; border-radius: 10px; background: #fff8eb; border: 1px solid #ffe2ad; color: #92400e; }
+@media (max-width: 760px) { .verify-banner { margin: 12px 16px 0; } }

@@ -14,6 +14,7 @@ export interface User {
   isAdmin: boolean;
   plan: string;
   role: "owner" | "admin" | "member";
+  emailVerified: boolean;
 }
 
 export interface Plan {

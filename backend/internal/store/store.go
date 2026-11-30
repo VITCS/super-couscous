@@ -28,7 +28,11 @@ type User struct {
 	Role        string    `json:"role"` // owner | admin | member (within the org)
 	LastLoginAt time.Time `json:"lastLoginAt,omitzero"`
 	LoginCount  int       `json:"loginCount"`
-	CreatedAt   time.Time `json:"createdAt"`
+	// EmailVerifiedAt is set once the user proves they control the inbox.
+	EmailVerifiedAt time.Time `json:"emailVerifiedAt,omitzero"`
+	// SessionVersion is embedded in session tokens; bumping it signs out every session.
+	SessionVersion int       `json:"sessionVersion"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 // Subscription is an org's plan. Every org has exactly one (Free by default).
@@ -167,6 +171,21 @@ type DB struct {
 	Checkouts     []*Checkout     `json:"checkouts"`
 	WebhookIDs    []string        `json:"webhookIds"` // processed webhook-id values (dedupe)
 	Invites       []*Invite       `json:"invites"`
+	EmailTokens   []*EmailToken   `json:"emailTokens"`
+	SchemaVersion int             `json:"schemaVersion"`
+}
+
+// EmailToken is a single-use link for email verification or password reset.
+// Only the SHA-256 of the token is stored.
+type EmailToken struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"userId"`
+	Kind      string    `json:"kind"` // verify | reset
+	Email     string    `json:"email"`
+	TokenHash string    `json:"tokenHash"`
+	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	UsedAt    time.Time `json:"usedAt,omitzero"`
 }
 
 // Invite asks someone to join an org. Only the token's SHA-256 is stored.
@@ -234,6 +253,15 @@ func Open(dir string) (*Store, error) {
 		if u.Role == "" {
 			u.Role = "owner"
 		}
+	}
+	// Migration v2: accounts created before email verification existed are grandfathered in.
+	if s.db.SchemaVersion < 2 {
+		for _, u := range s.db.Users {
+			if u.EmailVerifiedAt.IsZero() {
+				u.EmailVerifiedAt = u.CreatedAt
+			}
+		}
+		s.db.SchemaVersion = 2
 	}
 	return s, nil
 }

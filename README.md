@@ -1,0 +1,80 @@
+# BugSentry
+
+Find, triage and fix security bugs before they ship. A **Go** API that does the scanning, plus a **Next.js** app for the marketing site and the product UI.
+
+```
+backend/   Go 1.24+ API, scan engine and CLI (standard library only)
+web/       Next.js 16 app: marketing page (/) and product (/dashboard, /projects, …)
+docs/      feature-map.md (what was derived with REA and how it maps to BugSentry)
+```
+
+## Run it locally
+
+```bash
+BUGSENTRY_ADMIN_EMAILS=admin@bugsentry.test go -C backend run ./cmd/server   # API on :8080, data in backend/data/
+npm --prefix web install
+npm --prefix web run dev              # app on http://localhost:3000 (proxies /api/* to Go)
+```
+
+Sign up at http://localhost:3000/signup and click **Scan the sample project**.
+
+## Features
+
+| Feature | Where |
+|---|---|
+| Code scanning with Semgrep-style patterns (`$VAR` metavariables, `...` ellipsis, pattern-not, regex) | `backend/internal/engine/pattern.go`, 29 built-in rules in `rules.go` |
+| Secrets detection with entropy checks and redaction (raw secrets are never stored) | `engine/rules.go`, `engine/scan.go` |
+| Dependency scanning (package.json, requirements.txt, go.mod) with reachability | `engine/deps.go` |
+| Malicious package detection ("Watchtower") | `engine/deps.go` |
+| Autofix: rule fix templates, diff preview, apply and rescan | Findings drawer → **Apply fix** |
+| Triage (ignore / fix / reopen), plus **memories** that auto-triage future scans | Findings drawer, Settings → Triage memories |
+| Triage assist: flags likely noise (test code, unreachable dependencies) | Findings list ("likely noise") |
+| Policies per rule: monitor / comment / block / disabled | Rules & policies |
+| Custom rules, plus a rule playground with live matching | Rules & policies, Playground (no login needed) |
+| Projects from a .zip upload, pasted code or the sample repo; rescans reconcile new and fixed findings | Projects |
+| Dashboard: open findings by severity/product, blocking count, noise filtered, MTTR | Dashboard |
+| CLI for terminals and CI (exit code 1 on blocking findings) | `backend/cmd/bugsentry` |
+| Marketing forms (demo request, newsletter) stored by the API | `/api/leads/*` |
+| Plans and pricing: Free, Team ($40/dev/mo, $32 billed yearly, 14-day trial), Enterprise | `/pricing`, `backend/internal/api/billing.go` |
+| Subscriptions: upgrade, trial, seats (prorated), cancel at period end, resume, renewals and invoices | `/billing` |
+| Usage metering and enforced plan limits (projects, scans per period, custom rules, CLI upload) | `store.UsageEvent`, `checkLimit` (HTTP 402) |
+| Admin console: MRR, orgs and plans (comp/override, end period), users, usage events, invoices, leads | `/admin` (emails in `BUGSENTRY_ADMIN_EMAILS`) |
+
+## CLI
+
+```bash
+go -C backend build -o bin/bugsentry ./cmd/bugsentry
+backend/bin/bugsentry scan ./some/repo                         # local scan with built-in rules
+BUGSENTRY_TOKEN=bs_… backend/bin/bugsentry scan --upload .     # scan with your org's rules, policies and memories
+```
+
+Create the token in **Settings → CLI & CI token**.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BUGSENTRY_ADDR` | `127.0.0.1:8080` | API listen address |
+| `BUGSENTRY_DATA` | `data` | Data directory (JSON store and project files) |
+| `BUGSENTRY_SECRET` | generated into `data/secret.key` | Session signing key |
+| `BUGSENTRY_ADMIN_EMAILS` | none | Comma-separated emails with platform-admin access |
+| `BUGSENTRY_API_ORIGIN` (web) | `http://127.0.0.1:8080` | Where Next proxies `/api/*` |
+
+## Tests and verification
+
+```bash
+go -C backend test ./...     # engine tests + TestEndToEnd (full API flow incl. billing and admin)
+npm --prefix web run build
+```
+
+For a manual release check, follow [docs/admin-verification-guide.md](docs/admin-verification-guide.md).
+
+## Known limits
+
+- Storage is a single JSON file guarded by a mutex: fine for one instance, but swap in Postgres before real multi-user load.
+- Patterns are matched textually (regex compiled from the pattern), not on a parsed AST, so a metavariable binds one expression and cross-function data flow is not tracked.
+- The advisory and malware lists are a small bundled set of real, public entries, not a live feed.
+- "Triage assist" is heuristic, not an LLM.
+- There are no GitHub/GitLab PR integrations yet: "comment" mode is recorded but not posted anywhere.
+- Payments aren't connected. Plan changes apply immediately and invoices are recorded (`provider: "manual"`) without charging a card. Stripe Checkout and webhooks would replace `POST /api/billing/change`.
+- One user per organization. Seats are a billing quantity; inviting teammates isn't built yet.

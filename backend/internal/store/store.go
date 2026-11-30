@@ -1,0 +1,229 @@
+// Package store persists BugSentry data as a JSON document on disk.
+// It is intentionally simple (single process, one mutex) and suitable for
+// development and small deployments; swap for Postgres behind the same API later.
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"bugsentry/internal/engine"
+)
+
+type User struct {
+	ID          string    `json:"id"`
+	Email       string    `json:"email"`
+	Name        string    `json:"name"`
+	OrgID       string    `json:"orgId"`
+	Salt        string    `json:"salt"`
+	PassHash    string    `json:"passHash"`
+	APIToken    string    `json:"apiTokenHash"`
+	IsAdmin     bool      `json:"isAdmin"`
+	LastLoginAt time.Time `json:"lastLoginAt,omitzero"`
+	LoginCount  int       `json:"loginCount"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// Subscription is an org's plan. Every org has exactly one (Free by default).
+type Subscription struct {
+	OrgID              string    `json:"orgId"`
+	Plan               string    `json:"plan"`     // free | team | enterprise
+	Status             string    `json:"status"`   // active | trialing | canceled | past_due
+	Interval           string    `json:"interval"` // month | year
+	Seats              int       `json:"seats"`
+	CurrentPeriodStart time.Time `json:"currentPeriodStart"`
+	CurrentPeriodEnd   time.Time `json:"currentPeriodEnd"`
+	TrialEndsAt        time.Time `json:"trialEndsAt,omitzero"`
+	CancelAtPeriodEnd  bool      `json:"cancelAtPeriodEnd"`
+	Provider           string    `json:"provider"` // manual (no card processing yet)
+	UpdatedAt          time.Time `json:"updatedAt"`
+	CreatedAt          time.Time `json:"createdAt"`
+}
+
+// Invoice records what an org owes for a period.
+type Invoice struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"orgId"`
+	Plan        string    `json:"plan"`
+	Interval    string    `json:"interval"`
+	Seats       int       `json:"seats"`
+	AmountCents int       `json:"amountCents"`
+	Currency    string    `json:"currency"`
+	Status      string    `json:"status"` // paid | open | void
+	PeriodStart time.Time `json:"periodStart"`
+	PeriodEnd   time.Time `json:"periodEnd"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// UsageEvent is one metered action, used for plan limits and reporting.
+type UsageEvent struct {
+	ID        string    `json:"id"`
+	OrgID     string    `json:"orgId"`
+	UserID    string    `json:"userId,omitempty"`
+	Kind      string    `json:"kind"` // scan | project_created | rule_created | autofix | api_token
+	ProjectID string    `json:"projectId,omitempty"`
+	Trigger   string    `json:"trigger,omitempty"`
+	Files     int       `json:"files,omitempty"`
+	Lines     int       `json:"lines,omitempty"`
+	At        time.Time `json:"at"`
+}
+
+type Org struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type Project struct {
+	ID         string    `json:"id"`
+	OrgID      string    `json:"orgId"`
+	Name       string    `json:"name"`
+	Source     string    `json:"source"` // upload | paste | sample | cli
+	FileCount  int       `json:"fileCount"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastScanID string    `json:"lastScanId,omitempty"`
+	LastScanAt time.Time `json:"lastScanAt,omitzero"`
+}
+
+type Scan struct {
+	ID           string              `json:"id"`
+	OrgID        string              `json:"orgId"`
+	ProjectID    string              `json:"projectId"`
+	Status       string              `json:"status"` // completed | failed
+	Trigger      string              `json:"trigger"`
+	Stats        engine.Stats        `json:"stats"`
+	Counts       map[string]int      `json:"counts"`
+	New          int                 `json:"new"`
+	Fixed        int                 `json:"fixed"`
+	Blocking     int                 `json:"blocking"`
+	Dependencies []engine.Dependency `json:"dependencies"`
+	CreatedAt    time.Time           `json:"createdAt"`
+}
+
+type Finding struct {
+	engine.RawFinding
+	ID           string    `json:"id"`
+	OrgID        string    `json:"orgId"`
+	ProjectID    string    `json:"projectId"`
+	ScanID       string    `json:"scanId"`
+	Status       string    `json:"status"` // open | ignored | fixed | provisionally_ignored
+	TriageReason string    `json:"triageReason,omitempty"`
+	TriagedBy    string    `json:"triagedBy,omitempty"`
+	Mode         string    `json:"mode"` // policy mode at scan time
+	FirstSeen    time.Time `json:"firstSeen"`
+	LastSeen     time.Time `json:"lastSeen"`
+	SnippetStart int       `json:"snippetStart"`
+}
+
+// Memory is a remembered triage decision applied to future scans.
+type Memory struct {
+	ID        string    `json:"id"`
+	OrgID     string    `json:"orgId"`
+	RuleID    string    `json:"ruleId"`
+	PathGlob  string    `json:"pathGlob"`
+	Reason    string    `json:"reason"`
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+	Hits      int       `json:"hits"`
+}
+
+type Lead struct {
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"` // demo | newsletter
+	Email     string            `json:"email"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+}
+
+// DB is the whole persisted document.
+type DB struct {
+	Users    []*User                      `json:"users"`
+	Orgs     []*Org                       `json:"orgs"`
+	Projects []*Project                   `json:"projects"`
+	Scans    []*Scan                      `json:"scans"`
+	Findings []*Finding                   `json:"findings"`
+	Rules    []*engine.Rule               `json:"customRules"`
+	Policies map[string]map[string]string `json:"policies"` // org -> rule -> mode
+	Memories []*Memory                    `json:"memories"`
+	Leads    []*Lead                      `json:"leads"`
+
+	Subscriptions []*Subscription `json:"subscriptions"`
+	Invoices      []*Invoice      `json:"invoices"`
+	Usage         []*UsageEvent   `json:"usage"`
+}
+
+// Store guards the DB and writes it to disk.
+type Store struct {
+	mu   sync.RWMutex
+	dir  string
+	path string
+	db   DB
+}
+
+// Open loads (or creates) the store under dir.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0o755); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, path: filepath.Join(dir, "db.json")}
+	b, err := os.ReadFile(s.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if err := json.Unmarshal(b, &s.db); err != nil {
+			return nil, err
+		}
+	}
+	if s.db.Policies == nil {
+		s.db.Policies = map[string]map[string]string{}
+	}
+	return s, nil
+}
+
+// Dir is the data directory.
+func (s *Store) Dir() string { return s.dir }
+
+// Read runs fn under a read lock.
+func (s *Store) Read(fn func(db *DB)) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	fn(&s.db)
+}
+
+// Write runs fn under a write lock and persists if fn returns nil.
+func (s *Store) Write(fn func(db *DB) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := fn(&s.db); err != nil {
+		return err
+	}
+	return s.flush()
+}
+
+func (s *Store) flush() error {
+	b, err := json.Marshal(&s.db)
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+// NewID returns a short random id with a prefix.
+func NewID(prefix string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return prefix + "_" + hex.EncodeToString(b)
+}

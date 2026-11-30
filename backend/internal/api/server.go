@@ -1,0 +1,155 @@
+// Package api exposes BugSentry over HTTP/JSON.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"bugsentry/internal/store"
+)
+
+// API holds dependencies for the HTTP handlers.
+type API struct {
+	st     *store.Store
+	secret []byte
+	admins map[string]struct{}
+}
+
+// New builds the API. adminEmails are granted platform-admin access.
+func New(st *store.Store, secret []byte, adminEmails []string) *API {
+	a := &API{st: st, secret: secret, admins: map[string]struct{}{}}
+	for _, e := range adminEmails {
+		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+			a.admins[e] = struct{}{}
+		}
+	}
+	return a
+}
+
+type ctxKey int
+
+const userKey ctxKey = 0
+
+// Handler returns the router.
+func (a *API) Handler() http.Handler {
+	m := http.NewServeMux()
+
+	// public
+	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	m.HandleFunc("POST /api/auth/signup", a.signup)
+	m.HandleFunc("POST /api/auth/login", a.login)
+	m.HandleFunc("POST /api/auth/logout", a.logout)
+	m.HandleFunc("POST /api/leads/{kind}", a.createLead)
+	m.HandleFunc("POST /api/playground/run", a.playgroundRun)
+	m.HandleFunc("GET /api/registry", a.registry)
+	m.HandleFunc("GET /api/plans", a.listPlans)
+
+	// authenticated
+	auth := func(h http.HandlerFunc) http.Handler { return a.requireAuth(h) }
+	m.Handle("GET /api/me", auth(a.me))
+	m.Handle("POST /api/me/api-token", auth(a.rotateAPIToken))
+	m.Handle("GET /api/dashboard", auth(a.dashboard))
+
+	m.Handle("GET /api/projects", auth(a.listProjects))
+	m.Handle("POST /api/projects", auth(a.createProject))
+	m.Handle("POST /api/projects/sample", auth(a.createSample))
+	m.Handle("GET /api/projects/{id}", auth(a.getProject))
+	m.Handle("DELETE /api/projects/{id}", auth(a.deleteProject))
+	m.Handle("POST /api/projects/{id}/files", auth(a.addFiles))
+	m.Handle("POST /api/projects/{id}/upload", auth(a.uploadZip))
+	m.Handle("GET /api/projects/{id}/file", auth(a.getFile))
+	m.Handle("POST /api/projects/{id}/scan", auth(a.scanProject))
+	m.Handle("GET /api/projects/{id}/scans", auth(a.listScans))
+
+	m.Handle("GET /api/findings", auth(a.listFindings))
+	m.Handle("GET /api/findings/{id}", auth(a.getFinding))
+	m.Handle("POST /api/findings/{id}/triage", auth(a.triageFinding))
+	m.Handle("POST /api/findings/{id}/apply-fix", auth(a.applyFix))
+
+	m.Handle("GET /api/dependencies", auth(a.listDependencies))
+
+	m.Handle("GET /api/rules", auth(a.listRules))
+	m.Handle("POST /api/rules", auth(a.createRule))
+	m.Handle("PUT /api/rules/{id}", auth(a.updateRule))
+	m.Handle("DELETE /api/rules/{id}", auth(a.deleteRule))
+	m.Handle("PUT /api/rules/{id}/mode", auth(a.setRuleMode))
+
+	m.Handle("GET /api/memories", auth(a.listMemories))
+	m.Handle("DELETE /api/memories/{id}", auth(a.deleteMemory))
+
+	m.Handle("POST /api/cli/scan", auth(a.cliScan))
+
+	m.Handle("GET /api/billing", auth(a.getBilling))
+	m.Handle("POST /api/billing/change", auth(a.changePlan))
+	m.Handle("POST /api/billing/resume", auth(a.resumePlan))
+
+	admin := func(h http.HandlerFunc) http.Handler { return a.requireAdmin(h) }
+	m.Handle("GET /api/admin/overview", admin(a.adminOverview))
+	m.Handle("GET /api/admin/orgs", admin(a.adminOrgs))
+	m.Handle("PUT /api/admin/orgs/{id}/subscription", admin(a.adminUpdateSubscription))
+	m.Handle("GET /api/admin/users", admin(a.adminUsers))
+	m.Handle("GET /api/admin/leads", admin(a.adminLeads))
+	m.Handle("GET /api/admin/usage", admin(a.adminUsage))
+	m.Handle("GET /api/admin/invoices", admin(a.adminInvoices))
+
+	return logRequests(limitBody(m))
+}
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := int64(2 << 20)
+		if strings.HasSuffix(r.URL.Path, "/upload") || strings.HasSuffix(r.URL.Path, "/files") || r.URL.Path == "/api/cli/scan" {
+			limit = 60 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusWriter) WriteHeader(c int) { s.code = c; s.ResponseWriter.WriteHeader(c) }
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, code: 200}
+		next.ServeHTTP(sw, r)
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, sw.code, time.Since(start).Round(time.Millisecond))
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func readJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return errors.New("request body too large")
+		}
+		return errors.New("invalid JSON body: " + err.Error())
+	}
+	return nil
+}
+
+func userFrom(r *http.Request) *store.User {
+	u, _ := r.Context().Value(userKey).(*store.User)
+	return u
+}

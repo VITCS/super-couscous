@@ -1,0 +1,5 @@
+backend/bin/
+backend/data/
+web/node_modules/
+web/.next/
+.DS_Store

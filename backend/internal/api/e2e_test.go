@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // client is a tiny cookie-carrying JSON client against the test server.

@@ -15,6 +15,7 @@ const icons: Record<string, React.ReactNode> = {
   deps: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><circle cx="18" cy="6" r="3" /><path d="M8.6 7.5 15.4 16.5M9 6h6" /></>,
   rules: <path d="M4 6h16M4 12h16M4 18h10" />,
   playground: <><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13.5 5l-3 14" /></>,
+  integrations: <><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8" /></>,
   team: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16 14.6c2.6-.3 4.8 1.3 5.5 4.4" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
 };
@@ -23,6 +24,7 @@ const NAV = [
   { group: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: "dashboard" }, { href: "/projects", label: "Projects", icon: "projects" }] },
   { group: "Security", items: [{ href: "/findings", label: "Findings", icon: "findings" }, { href: "/dependencies", label: "Dependencies", icon: "deps" }] },
   { group: "Detection", items: [{ href: "/rules", label: "Rules & policies", icon: "rules" }, { href: "/playground", label: "Playground", icon: "playground" }] },
+  { group: "Connect", items: [{ href: "/integrations", label: "Integrations", icon: "integrations" }] },
 ];
 
 export default function AppShell({

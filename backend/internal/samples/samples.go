@@ -2,7 +2,7 @@
 // users can see BugSentry working without uploading their own code.
 package samples
 
-import "bugsentry/internal/engine"
+import "github.com/VITCS/super-couscous/backend/internal/engine"
 
 // DemoRepo returns the "acme-shop" sample project.
 func DemoRepo() []engine.File {

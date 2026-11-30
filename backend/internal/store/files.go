@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"bugsentry/internal/engine"
+	"github.com/VITCS/super-couscous/backend/internal/engine"
 )
 
 const (

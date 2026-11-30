@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"bugsentry/internal/engine"
-	"bugsentry/internal/samples"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/engine"
+	"github.com/VITCS/super-couscous/backend/internal/samples"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // ---------------- projects ----------------

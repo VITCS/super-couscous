@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"bugsentry/internal/dodo"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/dodo"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // fakeDodo records requests and answers like the Dodo Payments API.

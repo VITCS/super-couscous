@@ -7,10 +7,11 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
-	"bugsentry/internal/mail"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/mail"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // API holds dependencies for the HTTP handlers.
@@ -20,6 +21,8 @@ type API struct {
 	admins map[string]struct{}
 	pay    PaymentsConfig
 	appURL string
+	gh     GitHubConfig
+	bg     sync.WaitGroup // background work (PR scans); tests wait on it
 	mail   mail.Sender
 }
 
@@ -61,6 +64,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/registry", a.registry)
 	m.HandleFunc("GET /api/plans", a.listPlans)
 	m.HandleFunc("POST /api/webhooks/dodo", a.dodoWebhook)
+	m.HandleFunc("POST /api/webhooks/github", a.githubWebhook)
 	m.HandleFunc("GET /api/invites/{token}", a.getInvite)
 	m.HandleFunc("POST /api/invites/{token}/accept", a.acceptInvite)
 
@@ -104,6 +108,11 @@ func (a *API) Handler() http.Handler {
 	m.Handle("POST /api/billing/change", auth(a.changePlan))
 	m.Handle("POST /api/billing/resume", auth(a.resumePlan))
 	m.Handle("POST /api/billing/portal", auth(a.billingPortal))
+
+	m.Handle("GET /api/integrations/github", auth(a.githubStatus))
+	m.Handle("POST /api/integrations/github/install", auth(a.githubInstallURL))
+	m.Handle("POST /api/integrations/github/link", auth(a.githubLink))
+	m.Handle("DELETE /api/integrations/github/installations/{id}", auth(a.githubUnlink))
 
 	m.Handle("GET /api/team", auth(a.listMembers))
 	m.Handle("POST /api/team/invites", auth(a.createInvite))

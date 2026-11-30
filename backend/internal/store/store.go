@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"bugsentry/internal/engine"
+	"github.com/VITCS/super-couscous/backend/internal/engine"
 )
 
 type User struct {
@@ -165,14 +165,62 @@ type DB struct {
 	Memories []*Memory                    `json:"memories"`
 	Leads    []*Lead                      `json:"leads"`
 
-	Subscriptions []*Subscription `json:"subscriptions"`
-	Invoices      []*Invoice      `json:"invoices"`
-	Usage         []*UsageEvent   `json:"usage"`
-	Checkouts     []*Checkout     `json:"checkouts"`
-	WebhookIDs    []string        `json:"webhookIds"` // processed webhook-id values (dedupe)
-	Invites       []*Invite       `json:"invites"`
-	EmailTokens   []*EmailToken   `json:"emailTokens"`
-	SchemaVersion int             `json:"schemaVersion"`
+	Subscriptions  []*Subscription       `json:"subscriptions"`
+	Invoices       []*Invoice            `json:"invoices"`
+	Usage          []*UsageEvent         `json:"usage"`
+	Checkouts      []*Checkout           `json:"checkouts"`
+	WebhookIDs     []string              `json:"webhookIds"` // processed webhook-id values (dedupe)
+	Invites        []*Invite             `json:"invites"`
+	EmailTokens    []*EmailToken         `json:"emailTokens"`
+	GitHubInstalls []*GitHubInstallation `json:"githubInstallations"`
+	PRScans        []*PRScan             `json:"prScans"`
+	SchemaVersion  int                   `json:"schemaVersion"`
+}
+
+// GitHubInstallation is an installation of the BugSentry GitHub App, linked to an org.
+type GitHubInstallation struct {
+	ID          int64     `json:"id"`
+	Account     string    `json:"account"`
+	AccountType string    `json:"accountType"`
+	OrgID       string    `json:"orgId,omitempty"`
+	Repos       []string  `json:"repos"`
+	LinkedBy    string    `json:"linkedBy,omitempty"`
+	LinkedAt    time.Time `json:"linkedAt,omitzero"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// PRFinding is one finding reported on a pull request.
+type PRFinding struct {
+	RuleID   string `json:"ruleId"`
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
+	Product  string `json:"product"`
+	Path     string `json:"path"`
+	Line     int    `json:"line"`
+	Mode     string `json:"mode"`
+	HasFix   bool   `json:"hasFix"`
+}
+
+// PRScan records one scan of a pull request head commit.
+type PRScan struct {
+	ID             string      `json:"id"`
+	OrgID          string      `json:"orgId"`
+	InstallationID int64       `json:"installationId"`
+	Repo           string      `json:"repo"`
+	Number         int         `json:"number"`
+	Title          string      `json:"title"`
+	Author         string      `json:"author"`
+	URL            string      `json:"url"`
+	HeadSHA        string      `json:"headSha"`
+	Status         string      `json:"status"` // running | completed | failed | skipped
+	Conclusion     string      `json:"conclusion,omitempty"`
+	FilesScanned   int         `json:"filesScanned"`
+	Comments       int         `json:"comments"`
+	Blocking       int         `json:"blocking"`
+	Items          []PRFinding `json:"items"`
+	Error          string      `json:"error,omitempty"`
+	CreatedAt      time.Time   `json:"createdAt"`
+	CompletedAt    time.Time   `json:"completedAt,omitzero"`
 }
 
 // EmailToken is a single-use link for email verification or password reset.

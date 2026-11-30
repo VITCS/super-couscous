@@ -39,12 +39,13 @@ sign-in, so removing an email and signing in again removes admin access.
 ```bash
 go -C backend test ./...
 ```
-- [ ] `ok bugsentry/internal/engine` (scanner rules, redaction, reachability, autofix).
-- [ ] `ok bugsentry/internal/api` (`TestEndToEnd`: auth, sample scan, triage memory, autofix, plan
+- [ ] `ok …/internal/engine` (scanner rules, redaction, reachability, autofix).
+- [ ] `ok …/internal/api` (`TestEndToEnd`: auth, sample scan, triage memory, autofix, plan
       limits, CLI gating, upgrade/trial, renewal invoice, MRR, cancellation, admin APIs, org isolation, logout;
       `TestDodoPayments`: checkout request, webhook signature/replay, trial activation, change-plan,
       payment invoices, portal, cancel/resume, on_hold/renewed, cancellation, re-upgrade without trial).
-- [ ] `ok bugsentry/internal/dodo` (Standard Webhooks signature verification).
+- [ ] `ok …/internal/dodo` (Standard Webhooks signature verification).
+- [ ] `ok …/internal/github` (app JWT, webhook signatures, diff parsing) and `TestGitHubPullRequestReview` in `internal/api`.
 
 ```bash
 npm --prefix web run build
@@ -367,6 +368,34 @@ db '.checkouts | map({id, plan, seats, trial})'
 
 ---
 
+## 10c. GitHub pull request reviews
+
+Only when the GitHub App is configured. The walkthrough is in [github-app-setup.md §4](github-app-setup.md#4-local-testing). Confirm:
+
+| # | Check | Expected |
+|---|---|---|
+| 10c.1 | Integrations without config | Card says the app isn't configured; no Connect button |
+| 10c.2 | Connect | Owner/admin only, verified email required; GitHub install → callback → "GitHub connected ✓" with repo count |
+| 10c.3 | Install link misuse | A callback URL from another team, older than 1 hour, or with an installation linked elsewhere is refused |
+| 10c.4 | PR with a critical bug on an added line | `BugSentry` check **fails**; annotation level *failure*; inline comment says it blocks merging |
+| 10c.5 | High-severity bug with autofix | Warning annotation and an inline comment with a **suggested change** that applies the fix |
+| 10c.6 | Bug on an unchanged line, in `node_modules/`, or in a deleted file | Not reported |
+| 10c.7 | Finding covered by a triage memory, or ignored in BugSentry | Not reported; check summary mentions skipped memories |
+| 10c.8 | Push again | New check run; no duplicate comments |
+| 10c.9 | Rule set to Monitor | Only a notice annotation; check passes |
+| 10c.10 | Bad webhook signature (`curl -X POST …/api/webhooks/github -H 'X-Hub-Signature-256: sha256=00'`) | `401` |
+| 10c.11 | Disconnect | Further PRs are acknowledged but not scanned ("installation not linked…") |
+| 10c.12 | Plan limits | PR scans count toward scans per period; when exhausted the check is **neutral** with "Scan limit reached" |
+
+**Data check**
+```bash
+db '.githubInstallations | map({id, account, orgId, repos})'
+db '.prScans | map({repo, number, status, conclusion, blocking, comments, items: (.items|length)})'
+db '[.usage[] | select(.trigger=="github_pr")] | length'
+```
+
+---
+
 ## 11. CLI and CI (Alice on Team)
 
 ```bash
@@ -464,6 +493,7 @@ ls backend/data/projects/*/etc 2>/dev/null; ls backend/data/etc 2>/dev/null || e
 | 9 Limits & usage | ☐ | |
 | 10 Subscription lifecycle | ☐ | |
 | 10b Dodo Payments (test mode) | ☐ | |
+| 10c GitHub PR reviews | ☐ | |
 | 11 CLI & CI | ☐ | |
 | 12 Dashboard | ☐ | |
 | 13 Admin console | ☐ | |

@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 func TestEmailVerificationAndPasswordReset(t *testing.T) {

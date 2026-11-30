@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"bugsentry/internal/dodo"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/dodo"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // PaymentsConfig enables Dodo Payments. When Dodo is nil, billing runs in

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // Plan describes a price point and its limits. -1 means unlimited.

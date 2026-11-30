@@ -43,6 +43,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | Admin console: MRR, orgs and plans (comp/override, end period), users, usage events, invoices, leads | `/admin` (emails in `BUGSENTRY_ADMIN_EMAILS`) |
 | Email verification (gates invites, billing and API tokens) and password reset (signs out other sessions) | `/verify-email/[token]`, `/forgot-password`, `/reset-password/[token]`, `api/accounts.go` |
 | Teams: invite by link or email, owner/admin/member roles, remove/leave, seats enforced by plan | `/team`, `/invite/[token]`, `api/team.go` |
+| **GitHub pull request reviews**: diff-aware scans, `BugSentry` check run with annotations, inline comments with suggested fixes, no duplicates | `/integrations`, `internal/github`, `api/githubapp.go`, [docs/github-app-setup.md](docs/github-app-setup.md) |
 | Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 
 ## CLI
@@ -65,6 +66,7 @@ Create the token in **Settings → CLI & CI token**.
 | `BUGSENTRY_ADMIN_EMAILS` | none | Comma-separated emails with platform-admin access |
 | `BUGSENTRY_APP_URL` | `http://localhost:3000` | Web app URL used for checkout and portal return links |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | none (links shown in app) | Email delivery for team invites |
+| `GITHUB_APP_ID` / `GITHUB_APP_SLUG` / `GITHUB_WEBHOOK_SECRET` / `GITHUB_APP_PRIVATE_KEY_FILE` | none | GitHub App for pull-request reviews |
 | `DODO_API_KEY` | none (manual billing) | Dodo Payments API key; enables real payments |
 | `DODO_MODE` | `test` (`live` for `dodo_live_` keys) | Dodo environment |
 | `DODO_WEBHOOK_SECRET` | none | Webhook signing secret (`whsec_…`) |
@@ -86,6 +88,6 @@ For a manual release check, follow [docs/admin-verification-guide.md](docs/admin
 - Patterns are matched textually (regex compiled from the pattern), not on a parsed AST, so a metavariable binds one expression and cross-function data flow is not tracked.
 - The advisory and malware lists are a small bundled set of real, public entries, not a live feed.
 - "Triage assist" is heuristic, not an LLM.
-- There are no GitHub/GitLab PR integrations yet: "comment" mode is recorded but not posted anywhere.
+- Pull-request reviews are GitHub only (no GitLab/Bitbucket yet), and fixed findings' comments aren't auto-resolved. Tested against a fake GitHub API; verify once with a real app (docs/github-app-setup.md §4).
 - Without `DODO_API_KEY`, billing runs in manual mode: plan changes apply immediately and invoices are recorded without charging anyone. The Dodo flow is tested against a fake Dodo API, not yet against a real Dodo test account.
 - A person belongs to one team at a time. Joining another team moves them, and their old workspace is left behind.

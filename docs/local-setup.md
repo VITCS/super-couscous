@@ -45,6 +45,7 @@ You should see `ok` for four packages:
 | `internal/api` | Full API flow, team invites and seats (`TestTeamInvites`), email verification and password reset (`TestEmailVerificationAndPasswordReset`), Dodo checkout and webhooks against a fake Dodo (`TestDodoPayments`) |
 | `internal/dodo` | Webhook signature verification |
 | `internal/mail` | SMTP delivery and header-injection safety |
+| `internal/github` | GitHub App JWTs, webhook signatures, diff parsing (plus `TestGitHubPullRequestReview` in `internal/api` against a fake GitHub) |
 
 ```bash
 npm --prefix web run build
@@ -85,6 +86,11 @@ docker run -d --name mailpit -p 8025:8025 -p 1025:1025 axllent/mailpit
 ```
 In `.env`, uncomment `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025` and `SMTP_FROM`, then restart the API.
 The log should now say `email: SMTP via 127.0.0.1`. Invites then show up at http://localhost:8025.
+
+### Optional: GitHub pull-request reviews
+Follow [github-app-setup.md](github-app-setup.md): create a GitHub App, set the four `GITHUB_*`
+variables in `.env`, and expose the API with a tunnel so GitHub can deliver webhooks. Then use
+**Integrations → Connect GitHub**, and open a PR on a test repository (§4 of that guide).
 
 ### Optional: real payments with Dodo test mode
 Follow [dodo-payments-setup.md](dodo-payments-setup.md). You need a Dodo test account, two products, a

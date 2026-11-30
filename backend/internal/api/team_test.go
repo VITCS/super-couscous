@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 func TestTeamInvites(t *testing.T) {

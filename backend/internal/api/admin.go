@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 // requireAdmin wraps an authenticated handler and allows platform admins only.

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 const inviteTTL = 7 * 24 * time.Hour

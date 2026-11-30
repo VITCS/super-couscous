@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"bugsentry/internal/engine"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/engine"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 var (

@@ -10,6 +10,12 @@
 //
 //	SMTP_HOST, SMTP_PORT (default 587), SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM
 //
+// GitHub App pull-request reviews (optional; see docs/github-app-setup.md):
+//
+//	GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET,
+//	GITHUB_APP_PRIVATE_KEY_FILE (path to the .pem) or GITHUB_APP_PRIVATE_KEY (PEM text),
+//	GITHUB_API_URL (default https://api.github.com), GITHUB_WEB_URL (default https://github.com)
+//
 // Dodo Payments (optional; without DODO_API_KEY billing runs in manual mode):
 //
 //	DODO_API_KEY                 API key (dodo_test_… or dodo_live_…)
@@ -27,13 +33,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
-	"bugsentry/internal/api"
-	"bugsentry/internal/dodo"
-	"bugsentry/internal/mail"
-	"bugsentry/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/api"
+	"github.com/VITCS/super-couscous/backend/internal/dodo"
+	"github.com/VITCS/super-couscous/backend/internal/github"
+	"github.com/VITCS/super-couscous/backend/internal/mail"
+	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
 func env(k, def string) string {
@@ -80,6 +88,34 @@ func main() {
 		log.Printf("email: SMTP via %s", mc.Host)
 	}
 	app.WithMail(mc)
+	if id := os.Getenv("GITHUB_APP_ID"); id != "" {
+		appID, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			log.Fatalf("GITHUB_APP_ID must be a number: %v", err)
+		}
+		pemData := []byte(os.Getenv("GITHUB_APP_PRIVATE_KEY"))
+		if f := os.Getenv("GITHUB_APP_PRIVATE_KEY_FILE"); f != "" {
+			if pemData, err = os.ReadFile(f); err != nil {
+				log.Fatalf("read GITHUB_APP_PRIVATE_KEY_FILE: %v", err)
+			}
+		}
+		key, err := github.ParsePrivateKey(pemData)
+		if err != nil {
+			log.Fatalf("GitHub App: %v", err)
+		}
+		if os.Getenv("GITHUB_WEBHOOK_SECRET") == "" || os.Getenv("GITHUB_APP_SLUG") == "" {
+			log.Fatal("GITHUB_APP_ID is set: also set GITHUB_WEBHOOK_SECRET and GITHUB_APP_SLUG")
+		}
+		app.WithGitHub(api.GitHubConfig{
+			App:           github.NewApp(appID, key, os.Getenv("GITHUB_API_URL")),
+			WebhookSecret: os.Getenv("GITHUB_WEBHOOK_SECRET"),
+			AppSlug:       os.Getenv("GITHUB_APP_SLUG"),
+			WebURL:        os.Getenv("GITHUB_WEB_URL"),
+		})
+		log.Printf("github: app %d (%s) enabled", appID, os.Getenv("GITHUB_APP_SLUG"))
+	} else {
+		log.Print("github: disabled (set GITHUB_APP_ID to enable pull-request reviews)")
+	}
 	if key := os.Getenv("DODO_API_KEY"); key != "" {
 		mode := env("DODO_MODE", "test")
 		if os.Getenv("DODO_MODE") == "" && strings.HasPrefix(key, "dodo_live_") {

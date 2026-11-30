@@ -174,6 +174,8 @@ type DB struct {
 	EmailTokens    []*EmailToken         `json:"emailTokens"`
 	GitHubInstalls []*GitHubInstallation `json:"githubInstallations"`
 	PRScans        []*PRScan             `json:"prScans"`
+	SCMConnections []*SCMConnection      `json:"scmConnections"`
+	Suppressions   []*Suppression        `json:"suppressions"`
 	SchemaVersion  int                   `json:"schemaVersion"`
 }
 
@@ -191,19 +193,22 @@ type GitHubInstallation struct {
 
 // PRFinding is one finding reported on a pull request.
 type PRFinding struct {
-	RuleID   string `json:"ruleId"`
-	Title    string `json:"title"`
-	Severity string `json:"severity"`
-	Product  string `json:"product"`
-	Path     string `json:"path"`
-	Line     int    `json:"line"`
-	Mode     string `json:"mode"`
-	HasFix   bool   `json:"hasFix"`
+	RuleID      string `json:"ruleId"`
+	Title       string `json:"title"`
+	Severity    string `json:"severity"`
+	Product     string `json:"product"`
+	Path        string `json:"path"`
+	Line        int    `json:"line"`
+	Mode        string `json:"mode"`
+	HasFix      bool   `json:"hasFix"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 // PRScan records one scan of a pull request head commit.
 type PRScan struct {
 	ID             string      `json:"id"`
+	Provider       string      `json:"provider"` // github | gitlab | bitbucket
+	ConnectionID   string      `json:"connectionId,omitempty"`
 	OrgID          string      `json:"orgId"`
 	InstallationID int64       `json:"installationId"`
 	Repo           string      `json:"repo"`
@@ -216,11 +221,49 @@ type PRScan struct {
 	Conclusion     string      `json:"conclusion,omitempty"`
 	FilesScanned   int         `json:"filesScanned"`
 	Comments       int         `json:"comments"`
+	Resolved       int         `json:"resolved"`  // threads auto-resolved because the issue is gone
+	Dismissed      int         `json:"dismissed"` // threads resolved by a person, fed back to triage
 	Blocking       int         `json:"blocking"`
 	Items          []PRFinding `json:"items"`
 	Error          string      `json:"error,omitempty"`
 	CreatedAt      time.Time   `json:"createdAt"`
 	CompletedAt    time.Time   `json:"completedAt,omitzero"`
+}
+
+// SCMConnection links a GitLab project or Bitbucket repository to an org.
+// Secrets are stored encrypted (AES-GCM, key derived from the server secret).
+type SCMConnection struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"orgId"`
+	Provider    string    `json:"provider"` // gitlab | bitbucket
+	BaseURL     string    `json:"baseUrl"`
+	Repo        string    `json:"repo"` // gitlab: group/project; bitbucket: workspace/repo
+	RepoID      string    `json:"repoId,omitempty"`
+	WebURL      string    `json:"webUrl,omitempty"`
+	TokenEnc    string    `json:"tokenEnc"`
+	SecretEnc   string    `json:"webhookSecretEnc"`
+	BotID       string    `json:"botId,omitempty"`
+	BotName     string    `json:"botName,omitempty"`
+	Private     bool      `json:"private"`
+	HookID      string    `json:"hookId,omitempty"`
+	CreatedBy   string    `json:"createdBy"`
+	CreatedAt   time.Time `json:"createdAt"`
+	LastEventAt time.Time `json:"lastEventAt,omitzero"`
+}
+
+// Suppression hides one finding (by fingerprint) after someone dismissed it
+// on a code host. PR scans and project scans both respect it.
+type Suppression struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"orgId"`
+	Fingerprint string    `json:"fingerprint"`
+	RuleID      string    `json:"ruleId,omitempty"`
+	Path        string    `json:"path,omitempty"`
+	Reason      string    `json:"reason"`
+	Source      string    `json:"source"` // github | gitlab | bitbucket
+	By          string    `json:"by"`
+	Link        string    `json:"link,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // EmailToken is a single-use link for email verification or password reset.

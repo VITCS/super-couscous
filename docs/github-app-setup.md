@@ -47,7 +47,7 @@ use the org's **Settings → Developer settings**.
 | Contents | Read-only | Read changed files at the PR head commit |
 | Metadata | Read-only | Required by GitHub |
 
-**Subscribe to events:** *Pull request*. The *Installation* and *Installation repositories*
+**Subscribe to events:** *Pull request*, *Pull request review comment*, *Pull request review thread*. The *Installation* and *Installation repositories*
 events are sent automatically to every app.
 
 Create the app, then:
@@ -112,10 +112,21 @@ blocking findings exist (Team plan, API token from Settings). If this repository
 needs `GOPRIVATE=github.com/VITCS/*` plus a token with read access. Alternatively, check out this repo in the
 workflow and run `go build ./backend/cmd/bugsentry`.
 
+## Fixed issues and dismissals
+
+- **Fixed:** when a later push removes the issue, BugSentry replies "✓ Fixed in abc1234" and resolves the thread.
+  If the issue was triaged in BugSentry instead, the reply says so.
+- **Dismissed:** resolving a BugSentry thread, or replying `/bugsentry ignore <reason>`, dismisses the finding in
+  BugSentry, including project scans and future PRs. `/bugsentry ignore-file` saves a team memory for that rule
+  and file. Unresolving or `/bugsentry reopen` undoes it. Only people with **write** access count.
+  Dismissals are listed in **Settings → Dismissed in code review**. Details in
+  [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md#commands-reply-to-a-bugsentry-comment).
+- Permissions: the resolve/reply features use the same *Pull requests: Read & write* permission. Checking a
+  person's write access uses *Metadata: Read*.
+
 ## Limits
 
 - Changed files only: up to 300 per PR, and the first 150 non-vendored files are scanned.
   Dependency reachability only sees the changed files.
-- Fixed issues aren't auto-resolved on GitHub. Their comments stay, and the next check simply stops reporting them.
-- Triage in BugSentry (ignore, memories) affects PR scans. Dismissing a comment on GitHub doesn't flow back.
 - Draft PRs are scanned like any other. Closed PRs are ignored.
+- GitLab and Bitbucket: see [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md).

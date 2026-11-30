@@ -16,6 +16,11 @@
 //	GITHUB_APP_PRIVATE_KEY_FILE (path to the .pem) or GITHUB_APP_PRIVATE_KEY (PEM text),
 //	GITHUB_API_URL (default https://api.github.com), GITHUB_WEB_URL (default https://github.com)
 //
+// GitLab / Bitbucket merge-request reviews (connected per team in the app):
+//
+//	BUGSENTRY_PUBLIC_API_URL     public URL of this API, so BugSentry can create webhooks automatically
+//	BUGSENTRY_ALLOW_PRIVATE_SCM  "1" allows http:// and private-network GitLab hosts (local dev only)
+//
 // Dodo Payments (optional; without DODO_API_KEY billing runs in manual mode):
 //
 //	DODO_API_KEY                 API key (dodo_test_… or dodo_live_…)
@@ -88,6 +93,12 @@ func main() {
 		log.Printf("email: SMTP via %s", mc.Host)
 	}
 	app.WithMail(mc)
+	scmCfg := api.SCMConfig{PublicAPIURL: os.Getenv("BUGSENTRY_PUBLIC_API_URL"), AllowPrivate: os.Getenv("BUGSENTRY_ALLOW_PRIVATE_SCM") == "1"}
+	if scmCfg.AllowPrivate {
+		scmCfg.BitbucketAPI = os.Getenv("BITBUCKET_API_URL") // test/mock servers only
+		log.Print("warning: BUGSENTRY_ALLOW_PRIVATE_SCM=1 — connections may reach private networks; never use in production")
+	}
+	app.WithSCM(scmCfg)
 	if id := os.Getenv("GITHUB_APP_ID"); id != "" {
 		appID, err := strconv.ParseInt(id, 10, 64)
 		if err != nil {

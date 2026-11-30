@@ -22,6 +22,7 @@ type API struct {
 	pay    PaymentsConfig
 	appURL string
 	gh     GitHubConfig
+	scmc   SCMConfig
 	bg     sync.WaitGroup // background work (PR scans); tests wait on it
 	mail   mail.Sender
 }
@@ -34,7 +35,7 @@ func (a *API) WithMail(s mail.Sender) *API { a.mail = s; return a }
 
 // New builds the API. adminEmails are granted platform-admin access.
 func New(st *store.Store, secret []byte, adminEmails []string) *API {
-	a := &API{st: st, secret: secret, admins: map[string]struct{}{}, mail: mail.Config{}}
+	a := &API{st: st, secret: secret, admins: map[string]struct{}{}, mail: mail.Config{}, scmc: SCMConfig{BitbucketAPI: "https://api.bitbucket.org/2.0"}}
 	for _, e := range adminEmails {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
 			a.admins[e] = struct{}{}
@@ -65,6 +66,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/plans", a.listPlans)
 	m.HandleFunc("POST /api/webhooks/dodo", a.dodoWebhook)
 	m.HandleFunc("POST /api/webhooks/github", a.githubWebhook)
+	m.HandleFunc("POST /api/webhooks/gitlab/{id}", a.gitlabWebhook)
+	m.HandleFunc("POST /api/webhooks/bitbucket/{id}", a.bitbucketWebhook)
 	m.HandleFunc("GET /api/invites/{token}", a.getInvite)
 	m.HandleFunc("POST /api/invites/{token}/accept", a.acceptInvite)
 
@@ -113,6 +116,12 @@ func (a *API) Handler() http.Handler {
 	m.Handle("POST /api/integrations/github/install", auth(a.githubInstallURL))
 	m.Handle("POST /api/integrations/github/link", auth(a.githubLink))
 	m.Handle("DELETE /api/integrations/github/installations/{id}", auth(a.githubUnlink))
+
+	m.Handle("GET /api/integrations/scm", auth(a.listSCM))
+	m.Handle("POST /api/integrations/scm", auth(a.createSCM))
+	m.Handle("DELETE /api/integrations/scm/{id}", auth(a.deleteSCM))
+	m.Handle("GET /api/suppressions", auth(a.listSuppressions))
+	m.Handle("DELETE /api/suppressions/{id}", auth(a.deleteSuppression))
 
 	m.Handle("GET /api/team", auth(a.listMembers))
 	m.Handle("POST /api/team/invites", auth(a.createInvite))

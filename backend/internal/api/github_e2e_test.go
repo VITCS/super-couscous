@@ -32,6 +32,18 @@ type fakeGitHub struct {
 	created  []map[string]any // POST check-runs bodies
 	reviews  []map[string]any
 	comments []map[string]any
+	threads  []*fakeThread
+	replies  []map[string]any
+	perms    map[string]string
+}
+
+type fakeThread struct {
+	ID         string
+	CommentID  int64
+	Body       string
+	Path       string
+	Resolved   bool
+	ResolvedBy string
 }
 
 func (f *fakeGitHub) verifyJWT(r *http.Request) bool {
@@ -99,9 +111,60 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && p == "/repos/acme/shop/pulls/7/reviews":
 		f.reviews = append(f.reviews, body)
 		for _, c := range body["comments"].([]any) {
-			f.comments = append(f.comments, c.(map[string]any))
+			m := c.(map[string]any)
+			f.comments = append(f.comments, m)
+			f.threads = append(f.threads, &fakeThread{ID: "T" + jsonNum(len(f.threads)+1), CommentID: int64(1000 + len(f.threads)), Body: m["body"].(string), Path: m["path"].(string)})
 		}
 		j(map[string]any{"id": 1})
+	case r.Method == "POST" && p == "/graphql":
+		q, _ := body["query"].(string)
+		vars, _ := body["variables"].(map[string]any)
+		if strings.Contains(q, "resolveReviewThread") {
+			for _, t := range f.threads {
+				if t.ID == vars["id"] {
+					t.Resolved, t.ResolvedBy = true, "bugsentry-test[bot]"
+				}
+			}
+			j(map[string]any{"data": map[string]any{"resolveReviewThread": map[string]any{"thread": map[string]any{"id": vars["id"]}}}})
+			return
+		}
+		if f.perms == nil { // graphql "not available": exercise the REST fallback
+			w.WriteHeader(404)
+			j(map[string]string{"message": "Not Found"})
+			return
+		}
+		nodes := []any{}
+		for _, t := range f.threads {
+			var rb any
+			if t.ResolvedBy != "" {
+				rb = map[string]any{"login": t.ResolvedBy}
+			}
+			nodes = append(nodes, map[string]any{"id": t.ID, "isResolved": t.Resolved, "resolvedBy": rb,
+				"comments": map[string]any{"nodes": []any{map[string]any{"databaseId": t.CommentID, "body": t.Body, "author": map[string]any{"login": "bugsentry-test"}}}}})
+		}
+		j(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{
+			"pageInfo": map[string]any{"hasNextPage": false, "endCursor": ""}, "nodes": nodes}}}}})
+	case strings.HasPrefix(p, "/repos/acme/shop/collaborators/"):
+		user := strings.TrimSuffix(strings.TrimPrefix(p, "/repos/acme/shop/collaborators/"), "/permission")
+		perm := f.perms[user]
+		if perm == "" {
+			perm = "read"
+		}
+		j(map[string]any{"permission": perm})
+	case r.Method == "POST" && strings.HasPrefix(p, "/repos/acme/shop/pulls/7/comments/") && strings.HasSuffix(p, "/replies"):
+		body["to"] = strings.TrimSuffix(strings.TrimPrefix(p, "/repos/acme/shop/pulls/7/comments/"), "/replies")
+		f.replies = append(f.replies, body)
+		j(map[string]any{"id": 1})
+	case r.Method == "GET" && strings.HasPrefix(p, "/repos/acme/shop/pulls/comments/"):
+		id := strings.TrimPrefix(p, "/repos/acme/shop/pulls/comments/")
+		for _, t := range f.threads {
+			if jsonNum(t.CommentID) == id {
+				j(map[string]any{"id": t.CommentID, "body": t.Body})
+				return
+			}
+		}
+		w.WriteHeader(404)
+		j(map[string]string{"message": "Not Found"})
 	default:
 		w.WriteHeader(404)
 		j(map[string]string{"message": "Not Found: " + r.Method + " " + p})

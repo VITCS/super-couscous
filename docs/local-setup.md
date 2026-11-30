@@ -92,6 +92,11 @@ Follow [github-app-setup.md](github-app-setup.md): create a GitHub App, set the 
 variables in `.env`, and expose the API with a tunnel so GitHub can deliver webhooks. Then use
 **Integrations → Connect GitHub**, and open a PR on a test repository (§4 of that guide).
 
+### Optional: GitLab or Bitbucket reviews
+Follow [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md): create a project/repository access token,
+connect it under **Integrations**, and (with a tunnel + `BUGSENTRY_PUBLIC_API_URL`) let BugSentry create
+the webhook. Then open a merge/pull request with the sample bugs.
+
 ### Optional: real payments with Dodo test mode
 Follow [dodo-payments-setup.md](dodo-payments-setup.md). You need a Dodo test account, two products, a
 webhook secret and a tunnel such as `cloudflared tunnel --url http://localhost:8080`, so Dodo can reach

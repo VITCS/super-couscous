@@ -33,10 +33,19 @@ bugsentry scan --upload --project my-service .`}</pre>
   );
 }
 
+interface Suppression { id: string; fingerprint: string; ruleId?: string; path?: string; reason: string; source: string; by: string; link?: string; createdAt: string }
+
 export default function SettingsPage() {
   const [memories, setMemories] = useState<Memory[] | null>(null);
-  const load = () => api<Memory[]>("/memories").then(setMemories);
+  const [sups, setSups] = useState<Suppression[] | null>(null);
+  const load = () => { api<Memory[]>("/memories").then(setMemories); api<Suppression[]>("/suppressions").then(setSups); };
   useEffect(() => { load(); }, []);
+
+  async function reopen(s: Suppression) {
+    if (!window.confirm("Reopen this finding? It will be reported again in scans and code reviews.")) return;
+    await api(`/suppressions/${s.id}`, { method: "DELETE" });
+    load();
+  }
 
   async function forget(m: Memory) {
     if (!window.confirm("Forget this memory? Matching findings will reopen on the next scan.")) return;
@@ -63,6 +72,27 @@ export default function SettingsPage() {
                   <td>{m.hits}</td>
                   <td className="muted">{m.createdBy} · {timeAgo(m.createdAt)}</td>
                   <td><button className="btn btn--sm btn--danger" onClick={() => forget(m)}>Forget</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="card">
+        <div className="card__head"><h2>Dismissed in code review</h2><span className="muted">Threads resolved or <code>/bugsentry ignore</code> replies on GitHub, GitLab and Bitbucket</span></div>
+        {sups && sups.length === 0 ? (
+          <div className="empty"><p>Nothing dismissed from code reviews yet.</p></div>
+        ) : (
+          <table className="table">
+            <thead><tr><th>Finding</th><th>Where</th><th>Reason</th><th>By</th><th /></tr></thead>
+            <tbody>
+              {sups?.map((s) => (
+                <tr key={s.id}>
+                  <td><div className="t-sub">{s.ruleId ?? s.fingerprint.slice(0, 12)}</div><div className="t-sub">{s.path}</div></td>
+                  <td>{s.link ? <a href={s.link} target="_blank" rel="noreferrer">{({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[s.source]}</a> : s.source}</td>
+                  <td>{s.reason || "—"}</td>
+                  <td className="muted">{s.by} · {timeAgo(s.createdAt)}</td>
+                  <td><button className="btn btn--sm" onClick={() => reopen(s)}>Reopen</button></td>
                 </tr>
               ))}
             </tbody>

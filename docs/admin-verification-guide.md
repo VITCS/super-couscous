@@ -46,6 +46,7 @@ go -C backend test ./...
       payment invoices, portal, cancel/resume, on_hold/renewed, cancellation, re-upgrade without trial).
 - [ ] `ok …/internal/dodo` (Standard Webhooks signature verification).
 - [ ] `ok …/internal/github` (app JWT, webhook signatures, diff parsing) and `TestGitHubPullRequestReview` in `internal/api`.
+- [ ] `ok …/internal/scm` (commands, markers, multi-file diffs, SSRF-safe client) and, in `internal/api`, `TestGitHubThreadLifecycle`, `TestGitLabMergeRequestReview`, `TestBitbucketPullRequestReview`.
 
 ```bash
 npm --prefix web run build
@@ -396,6 +397,36 @@ db '[.usage[] | select(.trigger=="github_pr")] | length'
 
 ---
 
+## 10d. Fixed threads, dismissals, GitLab and Bitbucket
+
+Setup: [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md). For each provider you've connected:
+
+| # | Check | Expected |
+|---|---|---|
+| 10d.1 | Connect GitLab (project token) / Bitbucket (repository token) | Shows **connected**. With `BUGSENTRY_PUBLIC_API_URL` set the webhook is created automatically; otherwise a URL and secret are shown once |
+| 10d.2 | Connect with a bad token, an `http://` URL, or a private IP | Refused with a clear message; nothing stored |
+| 10d.3 | Connect the same repository twice | `409 already connected`, and **no second webhook** is left on GitLab/Bitbucket |
+| 10d.4 | Open an MR/PR with the sample bugs | Status `BugSentry` = failed; inline comments on added lines; YAML comment has a suggestion |
+| 10d.5 | Push a fix for one issue | That thread gets "✓ Fixed in <sha>" and is resolved; the PR scan row shows **1 auto-resolved** |
+| 10d.6 | Someone with write/Developer access resolves another BugSentry thread, then push | Finding appears in **Settings → Dismissed in code review**; it isn't reported again; row shows **1 dismissed** |
+| 10d.7 | Someone without write access (guest / outside collaborator) resolves a thread or replies `/bugsentry ignore` | Not dismissed; the command gets a "members only" reply; no duplicate comment is posted |
+| 10d.8 | Member replies `/bugsentry ignore <reason>` | Reply "✓ Ignored in BugSentry…", thread resolved, entry in Dismissed list with the reason |
+| 10d.9 | Member replies `/bugsentry ignore-file <reason>` | Also appears under **Triage memories** for that rule and file |
+| 10d.10 | Unresolve on GitHub/Bitbucket, or `/bugsentry reopen`, or **Reopen** in Settings | Finding is reported again |
+| 10d.11 | Scan a project containing a dismissed finding | That finding is **Ignored** with reason "Dismissed on <provider> by <person>: <reason>" |
+| 10d.12 | Bitbucket public repository | Reviews still post; resolutions and commands are ignored (reply explains why) |
+| 10d.13 | Disconnect | Webhook removed from GitLab/Bitbucket (when BugSentry created it); further events get 404 |
+
+**Data check**
+```bash
+db '.scmConnections | map({provider, repo, private, hookId, botName, tokenEnc: (.tokenEnc|.[0:8]+"…")})'
+db '.suppressions | map({source, by, reason, ruleId, path})'
+db '.prScans | map({provider, repo, number, resolved, dismissed})'
+```
+- [ ] `tokenEnc` / `webhookSecretEnc` are ciphertext, never the raw token.
+
+---
+
 ## 11. CLI and CI (Alice on Team)
 
 ```bash
@@ -494,6 +525,7 @@ ls backend/data/projects/*/etc 2>/dev/null; ls backend/data/etc 2>/dev/null || e
 | 10 Subscription lifecycle | ☐ | |
 | 10b Dodo Payments (test mode) | ☐ | |
 | 10c GitHub PR reviews | ☐ | |
+| 10d Fixed threads, dismissals, GitLab, Bitbucket | ☐ | |
 | 11 CLI & CI | ☐ | |
 | 12 Dashboard | ☐ | |
 | 13 Admin console | ☐ | |

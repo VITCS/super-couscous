@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/VITCS/super-couscous/backend/internal/engine"
 	"github.com/VITCS/super-couscous/backend/internal/github"
+	"github.com/VITCS/super-couscous/backend/internal/scm"
 	"github.com/VITCS/super-couscous/backend/internal/store"
 )
 
@@ -41,8 +41,6 @@ func (a *API) githubEnabled() bool { return a.gh.App != nil }
 
 const (
 	checkName       = "BugSentry"
-	maxPRFiles      = 300
-	maxFetchedFiles = 150
 	installStateTTL = time.Hour
 )
 
@@ -238,6 +236,28 @@ type ghPayload struct {
 	Repository struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
+	Sender struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"sender"`
+	Comment struct {
+		ID                int64  `json:"id"`
+		Body              string `json:"body"`
+		InReplyToID       int64  `json:"in_reply_to_id"`
+		AuthorAssociation string `json:"author_association"`
+		HTMLURL           string `json:"html_url"`
+		User              struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"user"`
+	} `json:"comment"`
+	Thread struct {
+		NodeID   string `json:"node_id"`
+		Comments []struct {
+			ID   int64  `json:"id"`
+			Body string `json:"body"`
+		} `json:"comments"`
+	} `json:"thread"`
 	PullRequest struct {
 		Number  int    `json:"number"`
 		Title   string `json:"title"`
@@ -352,266 +372,235 @@ func (a *API) handleGitHubEvent(event string, p ghPayload) string {
 		if orgID == "" {
 			return "installation not linked to a BugSentry team"
 		}
-		scan := &store.PRScan{ID: store.NewID("prs"), OrgID: orgID, InstallationID: p.Installation.ID, Repo: p.Repository.FullName,
+		scan := a.newPRScan(store.PRScan{Provider: "github", OrgID: orgID, InstallationID: p.Installation.ID, Repo: p.Repository.FullName,
 			Number: p.PullRequest.Number, Title: p.PullRequest.Title, Author: p.PullRequest.User.Login, URL: p.PullRequest.HTMLURL,
-			HeadSHA: p.PullRequest.Head.SHA, Status: "running", Items: []store.PRFinding{}, CreatedAt: now}
-		_ = a.st.Write(func(db *store.DB) error {
-			db.PRScans = append(db.PRScans, scan)
-			if len(db.PRScans) > 2000 {
-				db.PRScans = db.PRScans[len(db.PRScans)-2000:]
-			}
-			return nil
-		})
-		cp := *scan
+			HeadSHA: p.PullRequest.Head.SHA})
+		prov, err := a.githubProvider(p.Installation.ID, p.Repository.FullName, p.PullRequest.Number, p.PullRequest.Head.SHA)
+		if err != nil {
+			a.finishPRScan(scan.ID, func(x *store.PRScan) { x.Status, x.Error = "failed", err.Error() })
+			return "scan failed: " + err.Error()
+		}
+		a.startReview(prov, scan)
+		return "scan started " + scan.ID
+
+	case "pull_request_review_comment":
+		// "/bugsentry ignore …" replies to a BugSentry comment
+		if p.Action != "created" || p.Comment.InReplyToID == 0 || p.Comment.User.Type == "Bot" {
+			return "ignored comment"
+		}
+		cmd, ok := scm.ParseCommand(p.Comment.Body)
+		if !ok {
+			return "no command"
+		}
+		orgID := a.orgForInstallation(p.Installation.ID)
+		if orgID == "" {
+			return "installation not linked to a BugSentry team"
+		}
+		prov, err := a.githubProvider(p.Installation.ID, p.Repository.FullName, p.PullRequest.Number, p.PullRequest.Head.SHA)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		switch p.Comment.AuthorAssociation {
+		case "OWNER", "MEMBER", "COLLABORATOR":
+		default:
+			_ = prov.replyTo(p.Comment.InReplyToID, "Only repository members can triage BugSentry findings.")
+			return "commenter not a member"
+		}
 		a.bg.Add(1)
 		go func() {
 			defer a.bg.Done()
-			a.runPRScan(cp)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			parent, err := prov.gh.GetComment(ctx, prov.repo, p.Comment.InReplyToID)
+			fp := scm.FingerprintOf(parent)
+			if err != nil || fp == "" {
+				return
+			}
+			reply := a.applyCommand(orgID, "github", fp, cmd, p.Comment.User.Login, p.Comment.HTMLURL)
+			_ = prov.replyTo(p.Comment.InReplyToID, reply)
+			if cmd.Action != "reopen" {
+				if threads, err := prov.Threads(ctx); err == nil {
+					for _, t := range threads {
+						if t.Fingerprint == fp && !t.Resolved {
+							_ = prov.Resolve(ctx, t)
+						}
+					}
+				}
+			}
 		}()
-		return "scan started " + scan.ID
+		return "command " + cmd.Action
+
+	case "pull_request_review_thread":
+		// someone resolved / unresolved a BugSentry thread on GitHub
+		if p.Sender.Type == "Bot" || len(p.Thread.Comments) == 0 {
+			return "ignored thread event"
+		}
+		fp := scm.FingerprintOf(p.Thread.Comments[0].Body)
+		orgID := a.orgForInstallation(p.Installation.ID)
+		if fp == "" || orgID == "" {
+			return "not a BugSentry thread"
+		}
+		prov, err := a.githubProvider(p.Installation.ID, p.Repository.FullName, p.PullRequest.Number, p.PullRequest.Head.SHA)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if !prov.gh.CanWrite(ctx, prov.repo, p.Sender.Login) {
+			return "sender lacks write access"
+		}
+		changed := false
+		_ = a.st.Write(func(db *store.DB) error {
+			switch p.Action {
+			case "resolved":
+				changed = addSuppression(db, store.Suppression{OrgID: orgID, Fingerprint: fp, Reason: "thread resolved", Source: "github", By: p.Sender.Login, Link: p.PullRequest.HTMLURL})
+			case "unresolved":
+				changed = removeSuppression(db, orgID, fp)
+			}
+			return nil
+		})
+		if changed {
+			return "triage updated (" + p.Action + ")"
+		}
+		return "no change"
 	}
 	return "ignored event"
 }
 
-// ---------- the PR scan ----------
-
-func (a *API) finishPRScan(id string, fn func(s *store.PRScan)) {
-	_ = a.st.Write(func(db *store.DB) error {
-		for _, s := range db.PRScans {
-			if s.ID == id {
-				fn(s)
-				s.CompletedAt = time.Now()
+func (a *API) orgForInstallation(id int64) string {
+	var orgID string
+	a.st.Read(func(db *store.DB) {
+		for _, i := range db.GitHubInstalls {
+			if i.ID == id {
+				orgID = i.OrgID
 			}
 		}
-		return nil
 	})
+	return orgID
 }
 
-func levelFor(mode string) string {
-	switch mode {
-	case "block":
-		return "failure"
-	case "comment":
-		return "warning"
-	}
-	return "notice"
+// ---------- GitHub provider for the shared review engine ----------
+
+type githubProvider struct {
+	a       *API
+	gh      *github.Inst
+	repo    github.Repo
+	number  int
+	sha     string
+	checkID int64
+	bot     string
 }
 
-func marker(fp string) string { return "<!-- bugsentry:" + fp + " -->" }
-
-// suggestion builds a GitHub suggested-change block for single-line fixes.
-func suggestion(content string, f engine.RawFinding) string {
-	if f.Fix == nil || f.Line != f.EndLine {
-		return ""
+func (a *API) githubProvider(installationID int64, repoFull string, number int, sha string) (*githubProvider, error) {
+	repo, err := github.ParseRepo(repoFull)
+	if err != nil {
+		return nil, err
 	}
-	lines := strings.Split(content, "\n")
-	if f.Line < 1 || f.Line > len(lines) {
-		return ""
-	}
-	orig := lines[f.Line-1]
-	if !strings.Contains(orig, f.Fix.Original) {
-		return ""
-	}
-	return "```suggestion\n" + strings.Replace(orig, f.Fix.Original, f.Fix.Replacement, 1) + "\n```"
-}
-
-func (a *API) runPRScan(s store.PRScan) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	repo, err := github.ParseRepo(s.Repo)
-	fail := func(stage string, err error) {
-		log.Printf("github pr scan %s %s#%d %s: %v", s.ID, s.Repo, s.Number, stage, err)
-		a.finishPRScan(s.ID, func(x *store.PRScan) { x.Status, x.Error = "failed", stage+": "+err.Error() })
-	}
+	gh, err := a.gh.App.Installation(ctx, installationID)
 	if err != nil {
-		fail("repo", err)
-		return
+		return nil, err
 	}
-	gh, err := a.gh.App.Installation(ctx, s.InstallationID)
-	if err != nil {
-		fail("token", err)
-		return
-	}
-	checkID, err := gh.CreateCheckRun(ctx, repo, checkName, s.HeadSHA, a.appBase()+"/integrations")
-	if err != nil {
-		fail("create check", err)
-		return
-	}
-	complete := func(conclusion, title, summary string, anns []github.Annotation) {
-		if err := gh.CompleteCheckRun(ctx, repo, checkID, conclusion, title, summary, anns); err != nil {
-			log.Printf("github complete check %s: %v", s.ID, err)
-		}
-	}
+	return &githubProvider{a: a, gh: gh, repo: repo, number: number, sha: sha, bot: a.gh.AppSlug + "[bot]"}, nil
+}
 
-	// plan limits: a PR scan counts as a scan
-	if err := a.st.Write(func(db *store.DB) error { return checkLimit(db, s.OrgID, "scan") }); err != nil {
-		complete("neutral", "Scan limit reached", err.Error(), nil)
-		a.finishPRScan(s.ID, func(x *store.PRScan) { x.Status, x.Conclusion, x.Error = "skipped", "neutral", err.Error() })
-		return
-	}
+func (g *githubProvider) Name() string { return "github" }
 
-	prFiles, err := gh.PullFiles(ctx, repo, s.Number, maxPRFiles)
+func (g *githubProvider) ChangedFiles(ctx context.Context) ([]scm.ChangedFile, error) {
+	files, err := g.gh.PullFiles(ctx, g.repo, g.number, maxPRFiles)
 	if err != nil {
-		complete("neutral", "BugSentry couldn't read this pull request", err.Error(), nil)
-		fail("list files", err)
-		return
+		return nil, err
 	}
-	var files []engine.File
-	added := map[string]map[int]bool{}
-	for _, pf := range prFiles {
-		if pf.Status == "removed" || engine.Skip(pf.Filename) || len(files) >= maxFetchedFiles {
-			continue
-		}
-		content, err := gh.FileContent(ctx, repo, pf.Filename, s.HeadSHA)
-		if err != nil || len(content) > 1<<20 || strings.ContainsRune(content, 0) {
-			continue
-		}
-		files = append(files, engine.File{Path: pf.Filename, Content: content})
-		added[pf.Filename] = github.AddedLines(pf.Patch)
-	}
-
-	var rules []*engine.Compiled
-	ignored := map[string]bool{}
-	var memories []*store.Memory
-	a.st.Read(func(db *store.DB) {
-		rules = compileEnabled(db, s.OrgID)
-		for _, f := range db.Findings {
-			if f.OrgID == s.OrgID && (f.Status == "ignored" || f.Status == "provisionally_ignored") {
-				ignored[f.Fingerprint] = true
-			}
-		}
-		for _, m := range db.Memories {
-			if m.OrgID == s.OrgID {
-				cp := *m
-				memories = append(memories, &cp)
-			}
-		}
-	})
-	res := engine.Scan(files, rules)
-	content := map[string]string{}
+	out := make([]scm.ChangedFile, 0, len(files))
 	for _, f := range files {
-		content[f.Path] = f.Content
+		out = append(out, scm.ChangedFile{Path: f.Filename, Patch: f.Patch, Removed: f.Status == "removed"})
 	}
+	return out, nil
+}
 
-	type hit struct {
-		f    engine.RawFinding
-		mode string
-	}
-	var hits []hit
-	var memHits []string
-	a.st.Read(func(db *store.DB) {
-	next:
-		for _, f := range res.Findings {
-			lines := added[f.Path]
-			onChanged := false
-			for l := f.Line; l <= max(f.Line, f.EndLine); l++ {
-				if lines[l] {
-					onChanged = true
-				}
-			}
-			if !onChanged || ignored[f.Fingerprint] {
-				continue
-			}
-			for _, m := range memories {
-				if memoryMatches(m, f) {
-					memHits = append(memHits, m.ID)
-					continue next
-				}
-			}
-			hits = append(hits, hit{f, modeFor(db, s.OrgID, f.RuleID, f.Severity)})
-		}
-	})
-	sort.SliceStable(hits, func(i, j int) bool {
-		return engine.SeverityRank(hits[i].f.Severity) < engine.SeverityRank(hits[j].f.Severity)
-	})
+func (g *githubProvider) FileContent(ctx context.Context, path string) (string, error) {
+	return g.gh.FileContent(ctx, g.repo, path, g.sha)
+}
 
-	// check run
-	var anns []github.Annotation
-	items := []store.PRFinding{}
-	blocking := 0
-	for _, h := range hits {
-		if h.mode == "block" {
-			blocking++
-		}
-		anns = append(anns, github.Annotation{Path: h.f.Path, StartLine: h.f.Line, EndLine: max(h.f.Line, h.f.EndLine),
-			AnnotationLevel: levelFor(h.mode), Title: fmt.Sprintf("[%s] %s", h.f.Severity, h.f.Title), Message: h.f.Message + "\n\nRule: " + h.f.RuleID})
-		items = append(items, store.PRFinding{RuleID: h.f.RuleID, Title: h.f.Title, Severity: h.f.Severity, Product: h.f.Product,
-			Path: h.f.Path, Line: h.f.Line, Mode: h.mode, HasFix: h.f.Fix != nil})
-	}
-	conclusion, title := "success", "No new security issues"
-	switch {
-	case blocking > 0:
-		conclusion, title = "failure", fmt.Sprintf("%d blocking issue(s) found", blocking)
-	case len(hits) > 0:
-		title = fmt.Sprintf("%d issue(s) found, none blocking", len(hits))
-	}
-	var sum strings.Builder
-	fmt.Fprintf(&sum, "BugSentry scanned **%d changed file(s)** with %d rules and reported issues on lines added in this pull request.\n\n", len(files), len(rules))
-	if len(hits) > 0 {
-		sum.WriteString("| Severity | Issue | Location | Policy |\n|---|---|---|---|\n")
-		for _, h := range hits {
-			fmt.Fprintf(&sum, "| %s | %s | `%s:%d` | %s |\n", h.f.Severity, h.f.Title, h.f.Path, h.f.Line, h.mode)
-		}
-	}
-	if len(memHits) > 0 {
-		fmt.Fprintf(&sum, "\n%d finding(s) were skipped by your team's triage memories.\n", len(memHits))
-	}
-	complete(conclusion, title, sum.String(), anns)
+func (g *githubProvider) StartStatus(ctx context.Context) error {
+	id, err := g.gh.CreateCheckRun(ctx, g.repo, checkName, g.sha, g.a.appBase()+"/integrations")
+	g.checkID = id
+	return err
+}
 
-	// review comments for "comment" and "block" policies, without duplicates
-	existing, err := gh.ExistingComments(ctx, repo, s.Number)
+func (g *githubProvider) FinishStatus(ctx context.Context, conclusion, title, summary string, anns []scm.Annotation) error {
+	out := make([]github.Annotation, 0, len(anns))
+	for _, a := range anns {
+		out = append(out, github.Annotation{Path: a.Path, StartLine: a.StartLine, EndLine: a.EndLine, AnnotationLevel: a.Level, Title: a.Title, Message: a.Message})
+	}
+	return g.gh.CompleteCheckRun(ctx, g.repo, g.checkID, conclusion, title, summary, out)
+}
+
+func (g *githubProvider) Threads(ctx context.Context) ([]scm.Thread, error) {
+	ts, err := g.gh.ReviewThreads(ctx, g.repo, g.number)
 	if err != nil {
-		log.Printf("github list comments %s: %v", s.ID, err)
-	}
-	var comments []github.ReviewComment
-	for _, h := range hits {
-		if h.mode != "comment" && h.mode != "block" {
-			continue
+		// fall back to REST comments: dedupe still works, resolution info is unknown
+		bodies, err2 := g.gh.ExistingComments(ctx, g.repo, g.number)
+		if err2 != nil {
+			return nil, err
 		}
-		m := marker(h.f.Fingerprint)
-		dup := false
-		for _, b := range existing {
-			if strings.Contains(b, m) {
-				dup = true
+		var out []scm.Thread
+		for _, b := range bodies {
+			if fp := scm.FingerprintOf(b); fp != "" {
+				out = append(out, scm.Thread{Fingerprint: fp})
 			}
 		}
-		if dup {
+		return out, nil
+	}
+	var out []scm.Thread
+	trusted := map[string]bool{}
+	for _, t := range ts {
+		fp := scm.FingerprintOf(t.Body)
+		if fp == "" {
 			continue
 		}
-		body := fmt.Sprintf("**%s · %s** (`%s`)\n\n%s", strings.ToUpper(h.f.Severity[:1])+h.f.Severity[1:], h.f.Title, h.f.RuleID, h.f.Message)
-		if h.f.CWE != "" {
-			body += " " + h.f.CWE + "."
+		human := t.Resolved && t.ResolvedBy != "" && t.ResolvedBy != g.bot
+		if human {
+			// only people with write access can dismiss findings
+			ok, seen := trusted[t.ResolvedBy]
+			if !seen {
+				ok = g.gh.CanWrite(ctx, g.repo, t.ResolvedBy)
+				trusted[t.ResolvedBy] = ok
+			}
+			human = ok
 		}
-		if sg := suggestion(content[h.f.Path], h.f); sg != "" {
-			body += "\n\nSuggested fix:\n" + sg
-		}
-		if h.mode == "block" {
-			body += "\n\n_This rule blocks merging until fixed or triaged in BugSentry._"
-		}
-		comments = append(comments, github.ReviewComment{Path: h.f.Path, Line: h.f.Line, Side: "RIGHT", Body: body + "\n\n" + m})
+		out = append(out, scm.Thread{ID: t.ID, CommentID: strconv.FormatInt(t.CommentID, 10), Fingerprint: fp, Resolved: t.Resolved,
+			ResolvedBy: t.ResolvedBy, ResolvedByHuman: human, ResolvedByBot: t.Resolved && t.ResolvedBy == g.bot})
 	}
-	posted := 0
-	if len(comments) > 0 {
-		reviewBody := fmt.Sprintf("BugSentry found %d issue(s) on lines changed in this pull request.", len(comments))
-		if err := gh.CreateReview(ctx, repo, s.Number, s.HeadSHA, reviewBody, comments); err != nil {
-			log.Printf("github create review %s: %v", s.ID, err)
-		} else {
-			posted = len(comments)
-		}
-	}
+	return out, nil
+}
 
-	_ = a.st.Write(func(db *store.DB) error {
-		recordUsage(db, store.UsageEvent{OrgID: s.OrgID, Kind: "scan", Trigger: "github_pr", Files: res.Stats.Files, Lines: res.Stats.Lines})
-		for _, id := range memHits {
-			for _, m := range db.Memories {
-				if m.ID == id {
-					m.Hits++
-				}
-			}
-		}
+func (g *githubProvider) PostComments(ctx context.Context, summary string, comments []scm.Comment) error {
+	out := make([]github.ReviewComment, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, github.ReviewComment{Path: c.Path, Line: c.Line, Side: "RIGHT", Body: c.Body})
+	}
+	return g.gh.CreateReview(ctx, g.repo, g.number, g.sha, summary, out)
+}
+
+func (g *githubProvider) Reply(ctx context.Context, t scm.Thread, body string) error {
+	id, err := strconv.ParseInt(t.CommentID, 10, 64)
+	if err != nil || id == 0 {
 		return nil
-	})
-	a.finishPRScan(s.ID, func(x *store.PRScan) {
-		x.Status, x.Conclusion, x.FilesScanned, x.Comments, x.Blocking, x.Items = "completed", conclusion, len(files), posted, blocking, items
-	})
+	}
+	return g.gh.ReplyToComment(ctx, g.repo, g.number, id, body)
+}
+
+func (g *githubProvider) Resolve(ctx context.Context, t scm.Thread) error {
+	if t.ID == "" {
+		return fmt.Errorf("thread id unknown")
+	}
+	return g.gh.ResolveThread(ctx, t.ID)
+}
+
+func (g *githubProvider) replyTo(commentID int64, body string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return g.gh.ReplyToComment(ctx, g.repo, g.number, commentID, body)
 }

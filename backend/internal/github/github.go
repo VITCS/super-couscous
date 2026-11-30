@@ -428,3 +428,135 @@ func AddedLines(patch string) map[int]bool {
 	}
 	return out
 }
+
+// ---------------- review threads (GraphQL) ----------------
+
+func (a *App) graphqlURL() string {
+	if strings.HasSuffix(a.BaseURL, "/api/v3") { // GitHub Enterprise Server
+		return strings.TrimSuffix(a.BaseURL, "/v3") + "/graphql"
+	}
+	return a.BaseURL + "/graphql"
+}
+
+func (c *Inst) graphql(ctx context.Context, query string, vars map[string]any, out any) error {
+	var env struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	path := strings.TrimPrefix(c.app.graphqlURL(), c.app.BaseURL)
+	if _, err := c.app.do(ctx, http.MethodPost, path, "token "+c.token, map[string]any{"query": query, "variables": vars}, &env, ""); err != nil {
+		return err
+	}
+	if len(env.Errors) > 0 {
+		return fmt.Errorf("github graphql: %s", env.Errors[0].Message)
+	}
+	return json.Unmarshal(env.Data, out)
+}
+
+// ReviewThread is a pull-request review thread.
+type ReviewThread struct {
+	ID         string
+	Resolved   bool
+	ResolvedBy string
+	CommentID  int64
+	Body       string
+	Author     string
+}
+
+const threadsQuery = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved resolvedBy{login} comments(first:1){nodes{databaseId body author{login}}}}}}}}`
+
+// ReviewThreads lists the PR's review threads with their first comment.
+func (c *Inst) ReviewThreads(ctx context.Context, r Repo, number int) ([]ReviewThread, error) {
+	var out []ReviewThread
+	var after any
+	for page := 0; page < 20; page++ {
+		var res struct {
+			Repository struct {
+				PullRequest struct {
+					ReviewThreads struct {
+						PageInfo struct {
+							HasNextPage bool   `json:"hasNextPage"`
+							EndCursor   string `json:"endCursor"`
+						} `json:"pageInfo"`
+						Nodes []struct {
+							ID         string `json:"id"`
+							IsResolved bool   `json:"isResolved"`
+							ResolvedBy *struct {
+								Login string `json:"login"`
+							} `json:"resolvedBy"`
+							Comments struct {
+								Nodes []struct {
+									DatabaseID int64  `json:"databaseId"`
+									Body       string `json:"body"`
+									Author     *struct {
+										Login string `json:"login"`
+									} `json:"author"`
+								} `json:"nodes"`
+							} `json:"comments"`
+						} `json:"nodes"`
+					} `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		}
+		if err := c.graphql(ctx, threadsQuery, map[string]any{"owner": r.Owner, "name": r.Name, "number": number, "after": after}, &res); err != nil {
+			return nil, err
+		}
+		rt := res.Repository.PullRequest.ReviewThreads
+		for _, n := range rt.Nodes {
+			t := ReviewThread{ID: n.ID, Resolved: n.IsResolved}
+			if n.ResolvedBy != nil {
+				t.ResolvedBy = n.ResolvedBy.Login
+			}
+			if len(n.Comments.Nodes) > 0 {
+				first := n.Comments.Nodes[0]
+				t.CommentID, t.Body = first.DatabaseID, first.Body
+				if first.Author != nil {
+					t.Author = first.Author.Login
+				}
+			}
+			out = append(out, t)
+		}
+		if !rt.PageInfo.HasNextPage {
+			break
+		}
+		after = rt.PageInfo.EndCursor
+	}
+	return out, nil
+}
+
+// ResolveThread marks a review thread resolved.
+func (c *Inst) ResolveThread(ctx context.Context, threadID string) error {
+	var out any
+	return c.graphql(ctx, `mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id}}}`, map[string]any{"id": threadID}, &out)
+}
+
+// ReplyToComment replies in a review comment's thread.
+func (c *Inst) ReplyToComment(ctx context.Context, r Repo, number int, commentID int64, body string) error {
+	return c.do(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/comments/%d/replies", r.path(), number, commentID), map[string]any{"body": body}, nil)
+}
+
+// GetComment returns a pull-request review comment's body.
+func (c *Inst) GetComment(ctx context.Context, r Repo, id int64) (string, error) {
+	var out struct {
+		Body string `json:"body"`
+	}
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s/pulls/comments/%d", r.path(), id), nil, &out)
+	return out.Body, err
+}
+
+// CanWrite reports whether a user has write (or higher) permission on the repo.
+func (c *Inst) CanWrite(ctx context.Context, r Repo, user string) bool {
+	var out struct {
+		Permission string `json:"permission"`
+	}
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s/collaborators/%s/permission", r.path(), url.PathEscape(user)), nil, &out); err != nil {
+		return false
+	}
+	switch out.Permission {
+	case "admin", "maintain", "write":
+		return true
+	}
+	return false
+}

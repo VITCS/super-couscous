@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
 import AppShell, { SeverityBadge, useToast } from "@/components/AppShell";
+import SCMConnections from "@/components/SCMConnections";
 import { api, timeAgo } from "@/lib/api";
 
 interface PRItem { ruleId: string; title: string; severity: string; path: string; line: number; mode: string; hasFix: boolean }
-interface PRScan { id: string; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
+interface PRScan { id: string; provider?: string; resolved?: number; dismissed?: number; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
 interface Install { id: number; account: string; repos: string[]; linkedBy: string; linkedAt: string }
 interface Status { configured: boolean; appSlug: string; installations: Install[]; prScans: PRScan[]; canManage: boolean }
 
@@ -84,9 +85,10 @@ export default function IntegrationsPage() {
         </div>
         <div className="card__body" style={{ display: "grid", gap: 12 }}>
           <p className="muted" style={{ margin: 0 }}>
-            When a pull request is opened or updated, BugSentry scans the changed files and reports issues only on lines the pull request adds:
+            Works the same on GitHub, GitLab and Bitbucket. When a pull request is opened or updated, BugSentry scans the changed files and reports issues only on lines the pull request adds:
             a <b>BugSentry</b> check (fails when a rule’s policy is <i>Block</i>), line annotations, and inline review comments with one-click suggested fixes
             for rules set to <i>Comment</i> or <i>Block</i>. Your rules, policies and triage memories apply. Each PR scan counts toward your plan’s scans.
+            When an issue is fixed, BugSentry replies “Fixed” and resolves its thread. When someone with write access resolves a thread or replies <code>/bugsentry ignore &lt;reason&gt;</code>, the finding is dismissed in BugSentry too (<code>/bugsentry ignore-file</code> remembers the rule for that file, <code>/bugsentry reopen</code> undoes it).
           </p>
           {s && !s.configured && (
             <div className="assist">The GitHub App isn’t configured on this server yet. An administrator needs to create it and set <code>GITHUB_APP_ID</code>, <code>GITHUB_APP_SLUG</code>, <code>GITHUB_WEBHOOK_SECRET</code> and the private key. See <code>docs/github-app-setup.md</code>.</div>
@@ -105,6 +107,9 @@ export default function IntegrationsPage() {
         </div>
       </div>
 
+      <SCMConnections provider="gitlab" onToast={toast.show} />
+      <SCMConnections provider="bitbucket" onToast={toast.show} />
+
       <div className="card">
         <div className="card__head"><h2>Recent pull request scans</h2><span className="muted">Updates automatically</span></div>
         {!s || s.prScans.length === 0 ? (
@@ -116,9 +121,9 @@ export default function IntegrationsPage() {
               {s.prScans.map((p) => (
                 <Fragment key={p.id}>
                   <tr className="clickable" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                    <td><div className="t-title"><a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{p.repo}#{p.number}</a> {p.title}</div><div className="t-sub">{p.author} · {p.headSha.slice(0, 7)}</div></td>
+                    <td><div className="t-title"><span className="chip">{({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> <a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{p.repo}{p.provider === "gitlab" ? "!" : "#"}{p.number}</a> {p.title}</div><div className="t-sub">{p.author} · {p.headSha.slice(0, 7)}</div></td>
                     <td>{conclusionChip(p)}</td>
-                    <td className="row">{p.items.length} {p.blocking > 0 && <span className="chip chip--bad">{p.blocking} blocking</span>} {p.comments > 0 && <span className="chip">{p.comments} comments</span>}</td>
+                    <td className="row">{p.items.length} {p.blocking > 0 && <span className="chip chip--bad">{p.blocking} blocking</span>} {p.comments > 0 && <span className="chip">{p.comments} comments</span>} {(p.resolved ?? 0) > 0 && <span className="chip chip--ok">{p.resolved} auto-resolved</span>} {(p.dismissed ?? 0) > 0 && <span className="chip chip--warn">{p.dismissed} dismissed</span>}</td>
                     <td>{p.filesScanned}</td>
                     <td className="muted">{timeAgo(p.createdAt)}</td>
                   </tr>

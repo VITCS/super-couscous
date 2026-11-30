@@ -113,6 +113,7 @@ func (a *API) runScan(orgID, projectID, trigger string) (*store.Scan, error) {
 			}
 		}
 		seen := map[string]bool{}
+		sup := suppressedMap(db, orgID)
 		for _, raw := range res.Findings {
 			if seen[raw.Fingerprint] {
 				continue
@@ -130,8 +131,11 @@ func (a *API) runScan(orgID, projectID, trigger string) (*store.Scan, error) {
 			}
 			nf := &store.Finding{RawFinding: raw, ID: store.NewID("fnd"), OrgID: orgID, ProjectID: projectID, ScanID: scan.ID,
 				Status: "open", Mode: mode, FirstSeen: now, LastSeen: now, SnippetStart: engine.SnippetStart(raw.Line)}
+			if sp := sup[raw.Fingerprint]; sp != nil {
+				nf.Status, nf.TriageReason, nf.TriagedBy = "ignored", suppressionReason(sp), sp.By+" ("+providerTitle[sp.Source]+")"
+			}
 			for _, m := range db.Memories {
-				if m.OrgID == orgID && memoryMatches(m, raw) {
+				if nf.Status == "open" && m.OrgID == orgID && memoryMatches(m, raw) {
 					nf.Status = "provisionally_ignored"
 					nf.TriageReason = "Memory: " + m.Reason
 					nf.TriagedBy = "BugSentry memory"

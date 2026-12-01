@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/VITCS/super-couscous/backend/internal/engine"
+	"github.com/VITCS/super-couscous/backend/internal/report"
 	"github.com/VITCS/super-couscous/backend/internal/scm"
 	"github.com/VITCS/super-couscous/backend/internal/store"
 )
@@ -20,16 +20,6 @@ const (
 )
 
 var providerTitle = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket"}
-
-func levelFor(mode string) string {
-	switch mode {
-	case "block":
-		return "failure"
-	case "comment":
-		return "warning"
-	}
-	return "notice"
-}
 
 // suggestion builds a suggested-change block for single-line fixes.
 func suggestion(provider, content string, f engine.RawFinding) string {
@@ -243,99 +233,23 @@ func (a *API) runReview(p scm.Provider, s store.PRScan) {
 		return nil
 	})
 
-	var rules []*engine.Compiled
-	ignored := map[string]bool{}
-	var memories []*store.Memory
-	a.st.Read(func(db *store.DB) {
-		rules = compileEnabled(db, s.OrgID)
-		for _, f := range db.Findings {
-			if f.OrgID == s.OrgID && (f.Status == "ignored" || f.Status == "provisionally_ignored") {
-				ignored[f.Fingerprint] = true
-			}
-		}
-		for fp := range suppressedMap(db, s.OrgID) {
-			ignored[fp] = true
-		}
-		for _, m := range db.Memories {
-			if m.OrgID == s.OrgID {
-				cp := *m
-				memories = append(memories, &cp)
-			}
-		}
-	})
-	res := engine.Scan(files, rules)
-
-	type hit struct {
-		f    engine.RawFinding
-		mode string
-	}
-	var hits []hit
-	var memHits []string
-	excluded := map[string]bool{} // present on changed lines but triaged away
-	a.st.Read(func(db *store.DB) {
-	next:
-		for _, f := range res.Findings {
-			onChanged := false
-			for l := f.Line; l <= max(f.Line, f.EndLine); l++ {
-				if added[f.Path][l] {
-					onChanged = true
-				}
-			}
-			if !onChanged {
-				continue
-			}
-			if ignored[f.Fingerprint] {
-				excluded[f.Fingerprint] = true
-				continue
-			}
-			for _, m := range memories {
-				if memoryMatches(m, f) {
-					memHits = append(memHits, m.ID)
-					excluded[f.Fingerprint] = true
-					continue next
-				}
-			}
-			hits = append(hits, hit{f, modeFor(db, s.OrgID, f.RuleID, f.Severity)})
-		}
-	})
-	sort.SliceStable(hits, func(i, j int) bool {
-		return engine.SeverityRank(hits[i].f.Severity) < engine.SeverityRank(hits[j].f.Severity)
-	})
+	ca := a.analyzeChange(s.OrgID, files, added)
+	hits, excluded, memHits := ca.Items, ca.Excluded, ca.MemoryHits
 
 	// status / check
 	var anns []scm.Annotation
 	items := []store.PRFinding{}
 	current := map[string]bool{}
-	blocking := 0
 	for _, h := range hits {
-		current[h.f.Fingerprint] = true
-		if h.mode == "block" {
-			blocking++
-		}
-		anns = append(anns, scm.Annotation{Path: h.f.Path, StartLine: h.f.Line, EndLine: max(h.f.Line, h.f.EndLine), Level: levelFor(h.mode),
-			Title: fmt.Sprintf("[%s] %s", h.f.Severity, h.f.Title), Message: h.f.Message + "\n\nRule: " + h.f.RuleID})
-		items = append(items, store.PRFinding{RuleID: h.f.RuleID, Title: h.f.Title, Severity: h.f.Severity, Product: h.f.Product,
-			Path: h.f.Path, Line: h.f.Line, Mode: h.mode, HasFix: h.f.Fix != nil, Fingerprint: h.f.Fingerprint})
+		current[h.Fingerprint] = true
+		anns = append(anns, scm.Annotation{Path: h.Path, StartLine: h.Line, EndLine: max(h.Line, h.EndLine), Level: h.Level,
+			Title: fmt.Sprintf("[%s] %s", h.Severity, h.Title), Message: h.Message + "\n\nRule: " + h.RuleID})
+		items = append(items, store.PRFinding{RuleID: h.RuleID, Title: h.Title, Severity: h.Severity, Product: h.Product,
+			Path: h.Path, Line: h.Line, Mode: h.Mode, HasFix: h.Fix != nil, Fingerprint: h.Fingerprint})
 	}
-	conclusion, title := "success", "No new security issues"
-	switch {
-	case blocking > 0:
-		conclusion, title = "failure", fmt.Sprintf("%d blocking issue(s) found", blocking)
-	case len(hits) > 0:
-		title = fmt.Sprintf("%d issue(s) found, none blocking", len(hits))
-	}
-	var sum strings.Builder
-	fmt.Fprintf(&sum, "BugSentry scanned **%d changed file(s)** with %d rules and reports issues only on lines added by this change.\n\n", len(files), len(rules))
-	if len(hits) > 0 {
-		sum.WriteString("| Severity | Issue | Location | Policy |\n|---|---|---|---|\n")
-		for _, h := range hits {
-			fmt.Fprintf(&sum, "| %s | %s | `%s:%d` | %s |\n", h.f.Severity, h.f.Title, h.f.Path, h.f.Line, h.mode)
-		}
-	}
-	if len(memHits) > 0 || len(excluded) > 0 {
-		fmt.Fprintf(&sum, "\n%d finding(s) were skipped because your team triaged them in BugSentry.\n", len(excluded))
-	}
-	finish(conclusion, title, sum.String(), anns)
+	conclusion, title, blocking := report.Verdict(hits)
+	summary := report.Markdown(len(files), ca.Rules, hits, len(excluded))
+	finish(conclusion, title, summary, anns)
 
 	// new inline comments (dedupe against open threads)
 	// don't re-post where a thread already exists, unless BugSentry itself closed
@@ -348,22 +262,22 @@ func (a *API) runReview(p scm.Provider, s store.PRScan) {
 	}
 	var comments []scm.Comment
 	for _, h := range hits {
-		if (h.mode != "comment" && h.mode != "block") || open[h.f.Fingerprint] {
+		if (h.Mode != "comment" && h.Mode != "block") || open[h.Fingerprint] {
 			continue
 		}
-		sev := strings.ToUpper(h.f.Severity[:1]) + h.f.Severity[1:]
-		body := fmt.Sprintf("**%s · %s** (`%s`)\n\n%s", sev, h.f.Title, h.f.RuleID, h.f.Message)
-		if h.f.CWE != "" {
-			body += " " + h.f.CWE + "."
+		sev := strings.ToUpper(h.Severity[:1]) + h.Severity[1:]
+		body := fmt.Sprintf("**%s · %s** (`%s`)\n\n%s", sev, h.Title, h.RuleID, h.Message)
+		if h.CWE != "" {
+			body += " " + h.CWE + "."
 		}
-		if sg := suggestion(p.Name(), content[h.f.Path], h.f); sg != "" {
+		if sg := suggestion(p.Name(), content[h.Path], h.RawFinding); sg != "" {
 			body += "\n\nSuggested fix:\n" + sg
 		}
-		if h.mode == "block" {
+		if h.Mode == "block" {
 			body += "\n\n_This rule blocks merging until fixed or triaged._"
 		}
 		body += "\n\nNot a real issue? Reply `/bugsentry ignore <reason>` or resolve this thread, and BugSentry will remember."
-		comments = append(comments, scm.Comment{Path: h.f.Path, Line: h.f.Line, Body: body + "\n\n" + scm.Marker(h.f.Fingerprint)})
+		comments = append(comments, scm.Comment{Path: h.Path, Line: h.Line, Body: body + "\n\n" + scm.Marker(h.Fingerprint)})
 	}
 	posted := 0
 	if len(comments) > 0 {
@@ -400,7 +314,7 @@ func (a *API) runReview(p scm.Provider, s store.PRScan) {
 	}
 
 	_ = a.st.Write(func(db *store.DB) error {
-		recordUsage(db, store.UsageEvent{OrgID: s.OrgID, Kind: "scan", Trigger: p.Name() + "_pr", Files: res.Stats.Files, Lines: res.Stats.Lines})
+		recordUsage(db, store.UsageEvent{OrgID: s.OrgID, Kind: "scan", Trigger: p.Name() + "_pr", Files: ca.Stats.Files, Lines: ca.Stats.Lines})
 		for _, id := range memHits {
 			for _, m := range db.Memories {
 				if m.ID == id {
@@ -471,4 +385,72 @@ func (a *API) deleteSuppression(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// changeAnalysis is what a scan of a change found on its added lines.
+type changeAnalysis struct {
+	Items      []report.Item   // on added lines, not triaged away, most severe first
+	Excluded   map[string]bool // fingerprints on added lines that the team triaged away
+	MemoryHits []string        // memory ids that matched (counted by the caller)
+	Rules      int
+	Stats      engine.Stats
+}
+
+// analyzeChange scans the new versions of changed files with the org's rules
+// and keeps findings on added lines, minus anything already ignored,
+// dismissed on a PR, or matched by a triage memory. added maps a path to its
+// added line numbers; PR reviews and the change-scan API both use it.
+func (a *API) analyzeChange(orgID string, files []engine.File, added map[string]map[int]bool) changeAnalysis {
+	var rules []*engine.Compiled
+	ignored := map[string]bool{}
+	var memories []*store.Memory
+	a.st.Read(func(db *store.DB) {
+		rules = compileEnabled(db, orgID)
+		for _, f := range db.Findings {
+			if f.OrgID == orgID && (f.Status == "ignored" || f.Status == "provisionally_ignored") {
+				ignored[f.Fingerprint] = true
+			}
+		}
+		for fp := range suppressedMap(db, orgID) {
+			ignored[fp] = true
+		}
+		for _, m := range db.Memories {
+			if m.OrgID == orgID {
+				cp := *m
+				memories = append(memories, &cp)
+			}
+		}
+	})
+	res := engine.Scan(files, rules)
+	out := changeAnalysis{Items: []report.Item{}, Excluded: map[string]bool{}, Rules: len(rules), Stats: res.Stats}
+	seen := map[string]bool{}
+	a.st.Read(func(db *store.DB) {
+	next:
+		for _, f := range res.Findings {
+			onChanged := false
+			for l := f.Line; l <= max(f.Line, f.EndLine); l++ {
+				if added[f.Path][l] {
+					onChanged = true
+				}
+			}
+			if !onChanged || seen[f.Fingerprint] {
+				continue
+			}
+			seen[f.Fingerprint] = true
+			if ignored[f.Fingerprint] {
+				out.Excluded[f.Fingerprint] = true
+				continue
+			}
+			for _, m := range memories {
+				if memoryMatches(m, f) {
+					out.MemoryHits = append(out.MemoryHits, m.ID)
+					out.Excluded[f.Fingerprint] = true
+					continue next
+				}
+			}
+			out.Items = append(out.Items, report.NewItem(f, modeFor(db, orgID, f.RuleID, f.Severity)))
+		}
+	})
+	report.Sort(out.Items)
+	return out
 }

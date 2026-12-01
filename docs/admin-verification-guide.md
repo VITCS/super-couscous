@@ -444,6 +444,20 @@ backend/bin/bugsentry scan --upload --project cli-demo /tmp/bs-cli; echo "exit=$
 - [ ] Add a critical bug (`printf 'db.Query(fmt.Sprintf("x %%s", id))\n' > /tmp/bs-cli/main.go`) and rerun: exit code **1** (blocking).
 - [ ] Settings → **Regenerate** token → the old token now gets 401.
 
+**Pull-request check for any git host (change-scan API)**
+
+```bash
+cd /tmp && rm -rf bs-pr && git init -q -b main bs-pr && cd bs-pr
+printf 'import os\nos.system("ls")\n' > app.py && git add . && git -c user.name=a -c user.email=a@x commit -qm base
+git checkout -qb feature && printf '{\n  "dependencies": {\n    "event-stream": "3.3.6"\n  }\n}\n' > package.json
+printf 'import subprocess\nsubprocess.call("tar " + n, shell=True)\n' > tool.py && git add . && git -c user.name=a -c user.email=a@x commit -qm change
+BUGSENTRY_TOKEN=<new token> BUGSENTRY_URL=http://localhost:8080 ~/path/to/backend/bin/bugsentry diff --base main --title "Try API"; echo "exit=$?"
+```
+- [ ] It reports the malicious **event-stream** (critical, `block`) and the shell=True call in **tool.py** (high, `comment`). It doesn't report `app.py`, which is unchanged. Exit code **1**.
+- [ ] `--format markdown` prints a "### BugSentry: 1 blocking issue(s) found" table. `--format sarif --output r.sarif` writes SARIF 2.1.0 with one `error` and one `warning`.
+- [ ] /integrations → Recent pull request scans lists **API · cli** with *blocked*. /billing usage counts one scan per run; /admin usage shows trigger `api_change`.
+- [ ] Without a token (`BUGSENTRY_TOKEN= … diff --base main`), the same findings come back offline. As a Free-plan user, the API answers **402**.
+
 ---
 
 ## 12. Dashboard (as Alice)

@@ -7,7 +7,7 @@ import SCMConnections from "@/components/SCMConnections";
 import { api, timeAgo } from "@/lib/api";
 
 interface PRItem { ruleId: string; title: string; severity: string; path: string; line: number; mode: string; hasFix: boolean }
-interface PRScan { id: string; provider?: string; resolved?: number; dismissed?: number; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
+interface PRScan { id: string; provider?: string; source?: string; ref?: string; resolved?: number; dismissed?: number; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
 interface Install { id: number; account: string; repos: string[]; linkedBy: string; linkedAt: string }
 interface Status { configured: boolean; appSlug: string; installations: Install[]; prScans: PRScan[]; canManage: boolean }
 
@@ -16,20 +16,48 @@ on:
   pull_request:
   push:
     branches: [main]
+permissions:
+  contents: read
+  security-events: write   # upload SARIF to code scanning
 jobs:
   scan:
     runs-on: ubuntu-latest
+    env:
+      BUGSENTRY_TOKEN: \${{ secrets.BUGSENTRY_TOKEN }}
+      BUGSENTRY_URL: \${{ vars.BUGSENTRY_URL }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # the diff needs the base branch
       - uses: actions/setup-go@v5
         with: { go-version: "1.24" }
-      - name: Install BugSentry CLI
-        run: go install github.com/VITCS/super-couscous/backend/cmd/bugsentry@main
-      - name: Scan
-        env:
-          BUGSENTRY_TOKEN: \${{ secrets.BUGSENTRY_TOKEN }}
-          BUGSENTRY_URL: \${{ vars.BUGSENTRY_URL }}
+      - run: go install github.com/VITCS/super-couscous/backend/cmd/bugsentry@main
+      - name: Check the pull request's changes
+        if: github.event_name == 'pull_request'
+        run: bugsentry diff --format sarif --output bugsentry.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && github.event_name == 'pull_request'
+        with: { sarif_file: bugsentry.sarif }
+      - name: Full scan of main
+        if: github.event_name == 'push'
         run: bugsentry scan --upload --project "\${{ github.repository }}" .`;
+
+const ANY_CI = `# Jenkins, Azure Pipelines, Gitea/Forgejo, CircleCI, Buildkite, TeamCity…
+# needs: git history for the target branch, BUGSENTRY_URL and BUGSENTRY_TOKEN
+git fetch origin "$TARGET_BRANCH"
+bugsentry diff --base "origin/$TARGET_BRANCH" \\
+  --format markdown --output bugsentry.md   # exit 1 = a blocking issue was added
+# post bugsentry.md as a PR comment, or use --format sarif / json`;
+
+const CURL = `curl -sS -X POST "$BUGSENTRY_URL/api/changes/scan?format=json" \\
+  -H "Authorization: Bearer $BUGSENTRY_TOKEN" -H "Content-Type: application/json" \\
+  -d '{"repo":"acme/api","number":42,"diff":"<git diff base...head>",
+       "files":[{"path":"app.py","content":"<new file content>"}]}'
+# → {"conclusion":"failure|success","summary":"…markdown…","findings":[…]}`;
+
+function prLabel(p: PRScan) {
+  const label = p.number > 0 ? `${p.repo}${p.provider === "gitlab" ? "!" : "#"}${p.number}` : p.repo || p.ref || "change";
+  return p.url ? <a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{label}</a> : <b>{label}</b>;
+}
 
 function conclusionChip(s: PRScan) {
   if (s.status === "running") return <span className="chip chip--brand">running</span>;
@@ -113,7 +141,7 @@ export default function IntegrationsPage() {
       <div className="card">
         <div className="card__head"><h2>Recent pull request scans</h2><span className="muted">Updates automatically</span></div>
         {!s || s.prScans.length === 0 ? (
-          <div className="empty"><p>No pull requests scanned yet. Open or push to a pull request in a connected repository.</p></div>
+          <div className="empty"><p>No pull requests scanned yet. Open or push to a pull request in a connected repository, or run <code>bugsentry diff</code> from any CI.</p></div>
         ) : (
           <table className="table">
             <thead><tr><th>Pull request</th><th>Result</th><th>Issues</th><th>Files</th><th>When</th></tr></thead>
@@ -121,7 +149,7 @@ export default function IntegrationsPage() {
               {s.prScans.map((p) => (
                 <Fragment key={p.id}>
                   <tr className="clickable" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                    <td><div className="t-title"><span className="chip">{({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> <a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{p.repo}{p.provider === "gitlab" ? "!" : "#"}{p.number}</a> {p.title}</div><div className="t-sub">{p.author} · {p.headSha.slice(0, 7)}</div></td>
+                    <td><div className="t-title"><span className="chip">{p.provider === "api" ? `API${p.source ? " · " + p.source : ""}` : ({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> {prLabel(p)} {p.title}</div><div className="t-sub">{[p.author, p.ref, p.headSha.slice(0, 7)].filter(Boolean).join(" · ")}</div></td>
                     <td>{conclusionChip(p)}</td>
                     <td className="row">{p.items.length} {p.blocking > 0 && <span className="chip chip--bad">{p.blocking} blocking</span>} {p.comments > 0 && <span className="chip">{p.comments} comments</span>} {(p.resolved ?? 0) > 0 && <span className="chip chip--ok">{p.resolved} auto-resolved</span>} {(p.dismissed ?? 0) > 0 && <span className="chip chip--warn">{p.dismissed} dismissed</span>}</td>
                     <td>{p.filesScanned}</td>
@@ -145,11 +173,19 @@ export default function IntegrationsPage() {
       </div>
 
       <div className="card">
-        <div className="card__head"><h2>Prefer CI only? GitHub Actions</h2><Link href="/settings">Create a token</Link></div>
+        <div className="card__head"><h2>Any git host or CI: change-scan API</h2><Link href="/settings">Create a token</Link></div>
         <div className="card__body" style={{ display: "grid", gap: 10 }}>
-          <p className="muted" style={{ margin: 0 }}>Without the app, run the CLI in a workflow. It fails the job when blocking findings exist and records results in BugSentry (Team plan). Save your token as the <code>BUGSENTRY_TOKEN</code> secret and your API URL as the <code>BUGSENTRY_URL</code> variable.</p>
+          <p className="muted" style={{ margin: 0 }}>
+            No app to install. <code>bugsentry diff</code> sends the pull request&rsquo;s diff and changed files to BugSentry, which applies your rules, policies and triage memories and reports issues only on added lines.
+            The command exits 1 when a blocking issue is added, so the CI job fails. You can save the report as SARIF, JSON or Markdown, and each run appears in the scan history above (Team plan).
+            Save your token as the <code>BUGSENTRY_TOKEN</code> secret and this server&rsquo;s URL as <code>BUGSENTRY_URL</code>. Without a token, <code>bugsentry diff</code> runs offline with the built-in rules.
+          </p>
+          <div className="row"><b className="mono">Any CI</b><div className="spacer" /><button className="btn btn--sm" onClick={() => { navigator.clipboard.writeText(ANY_CI).catch(() => {}); toast.show("Copied"); }}>Copy</button></div>
+          <pre className="diff" style={{ margin: 0 }}>{ANY_CI}</pre>
           <div className="row"><b className="mono">.github/workflows/bugsentry.yml</b><div className="spacer" /><button className="btn btn--sm" onClick={() => { navigator.clipboard.writeText(WORKFLOW).catch(() => {}); toast.show("Copied"); }}>Copy</button></div>
           <pre className="diff" style={{ margin: 0 }}>{WORKFLOW}</pre>
+          <div className="row"><b className="mono">Raw API: POST /api/changes/scan</b><div className="spacer" /><button className="btn btn--sm" onClick={() => { navigator.clipboard.writeText(CURL).catch(() => {}); toast.show("Copied"); }}>Copy</button></div>
+          <pre className="diff" style={{ margin: 0 }}>{CURL}</pre>
         </div>
       </div>
       {toast.node}

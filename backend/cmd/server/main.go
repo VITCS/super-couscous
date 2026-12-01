@@ -189,6 +189,7 @@ func main() {
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 	}
+	api.Version = version
 	log.Printf("BugSentry %s listening on http://%s (data: %s)", version, addr, dir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)

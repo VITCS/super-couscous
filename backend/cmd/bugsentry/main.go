@@ -3,6 +3,10 @@
 //	bugsentry scan [dir]                 scan locally with the built-in rules
 //	bugsentry scan --upload [dir]        scan on the server (uses your org's rules,
 //	                                     policies and memories) and record results
+//	bugsentry diff [--base REF] [dir]    pull-request check for any git host or CI:
+//	                                     scans only lines added since REF; with
+//	                                     BUGSENTRY_TOKEN set it uses the server
+//	                                     (POST /api/changes/scan). --format sarif|json|markdown
 //
 // Upload mode reads BUGSENTRY_TOKEN (an API token from Settings) and
 // BUGSENTRY_URL (default http://localhost:8080).
@@ -33,9 +37,15 @@ const (
 
 var sevColor = map[string]string{"critical": "\033[1;31m", "high": "\033[31m", "medium": "\033[33m", "low": "\033[36m"}
 
+// version is set at build time (scripts/build.sh).
+var version = "dev"
+
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "diff" {
+		os.Exit(runDiff(os.Args[2:]))
+	}
 	if len(os.Args) < 2 || os.Args[1] != "scan" {
-		fmt.Fprintln(os.Stderr, "usage: bugsentry scan [--upload] [--project NAME] [--json] [dir]")
+		fmt.Fprintln(os.Stderr, "usage:\n  bugsentry scan [--upload] [--project NAME] [--json] [dir]\n  bugsentry diff [--base REF] [--format text|json|sarif|markdown] [--output FILE] [--local] [dir]")
 		os.Exit(2)
 	}
 	fsFlags := flag.NewFlagSet("scan", flag.ExitOnError)

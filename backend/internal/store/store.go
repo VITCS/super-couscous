@@ -207,7 +207,9 @@ type PRFinding struct {
 // PRScan records one scan of a pull request head commit.
 type PRScan struct {
 	ID             string      `json:"id"`
-	Provider       string      `json:"provider"` // github | gitlab | bitbucket
+	Provider       string      `json:"provider"`         // github | gitlab | bitbucket | api
+	Source         string      `json:"source,omitempty"` // api: the CI system or tool that sent it
+	Ref            string      `json:"ref,omitempty"`    // api: branch or ref being changed
 	ConnectionID   string      `json:"connectionId,omitempty"`
 	OrgID          string      `json:"orgId"`
 	InstallationID int64       `json:"installationId"`

@@ -25,7 +25,7 @@ echo "3/3 Compiling…"
 mkdir -p build
 VERSION=$(git describe --always --dirty 2>/dev/null || echo dev)
 go -C backend build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../build/bugsentry ./cmd/server
-go -C backend build -trimpath -ldflags "-s -w" -o ../build/bugsentry-cli ./cmd/bugsentry
+go -C backend build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../build/bugsentry-cli ./cmd/bugsentry
 
 # keep the repo clean: the embedded copy is a build artifact
 find "$DIST" -mindepth 1 ! -name .gitkeep -delete

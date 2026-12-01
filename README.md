@@ -53,6 +53,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | Email verification (gates invites, billing and API tokens) and password reset (signs out other sessions) | `/verify-email/[token]`, `/forgot-password`, `/reset-password/[token]`, `api/accounts.go` |
 | Teams: invite by link or email, owner/admin/member roles, remove/leave, seats enforced by plan | `/team`, `/invite/[token]`, `api/team.go` |
 | **Pull/merge request reviews on GitHub, GitLab and Bitbucket**: diff-aware scans, pass/fail status, inline comments with suggested fixes, no duplicates; fixed issues auto-resolved; resolving a thread or `/bugsentry ignore` feeds back into triage | `/integrations`, `internal/{github,gitlab,bitbucket,scm}`, `api/review.go`, [GitHub](docs/github-app-setup.md), [GitLab & Bitbucket](docs/gitlab-bitbucket-setup.md) |
+| **Change-scan API for any git host or CI** (Gitea, Azure DevOps, Jenkins…): `bugsentry diff` / `POST /api/changes/scan` returns the same diff-aware verdict as JSON, Markdown or SARIF 2.1.0 | `api/changes.go`, `internal/report`, `cmd/bugsentry/diff.go`, [docs/change-scan-api.md](docs/change-scan-api.md) |
 | Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 
 ## CLI
@@ -61,6 +62,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 go -C backend build -o bin/bugsentry ./cmd/bugsentry
 backend/bin/bugsentry scan ./some/repo                         # local scan with built-in rules
 BUGSENTRY_TOKEN=bs_… backend/bin/bugsentry scan --upload .     # scan with your org's rules, policies and memories
+backend/bin/bugsentry diff --base origin/main                  # PR check: only lines added since the base (any CI)
 ```
 
 Create the token in **Settings → CLI & CI token**.

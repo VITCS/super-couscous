@@ -106,6 +106,7 @@ func (a *API) Handler() http.Handler {
 	m.Handle("DELETE /api/memories/{id}", auth(a.deleteMemory))
 
 	m.Handle("POST /api/cli/scan", auth(a.cliScan))
+	m.Handle("POST /api/changes/scan", auth(a.scanChanges))
 
 	m.Handle("GET /api/billing", auth(a.getBilling))
 	m.Handle("POST /api/billing/change", auth(a.changePlan))
@@ -145,7 +146,7 @@ func (a *API) Handler() http.Handler {
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(2 << 20)
-		if strings.HasSuffix(r.URL.Path, "/upload") || strings.HasSuffix(r.URL.Path, "/files") || r.URL.Path == "/api/cli/scan" {
+		if strings.HasSuffix(r.URL.Path, "/upload") || strings.HasSuffix(r.URL.Path, "/files") || r.URL.Path == "/api/cli/scan" || r.URL.Path == "/api/changes/scan" {
 			limit = 60 << 20
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -195,4 +196,12 @@ func readJSON(r *http.Request, v any) error {
 func userFrom(r *http.Request) *store.User {
 	u, _ := r.Context().Value(userKey).(*store.User)
 	return u
+}
+
+// writeJSONBody writes v as JSON with status 200, keeping a Content-Type the caller set.
+func writeJSONBody(w http.ResponseWriter, v any) {
+	w.WriteHeader(200)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
 }

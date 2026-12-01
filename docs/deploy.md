@@ -70,6 +70,7 @@ One BugSentry deployment serves every team and repository:
 | GitLab | `https://<host>/api/webhooks/gitlab/<connection id>`, created automatically per connected project |
 | Bitbucket Cloud | `https://<host>/api/webhooks/bitbucket/<connection id>`, created automatically per connected repository |
 | Dodo Payments | `https://<host>/api/webhooks/dodo` |
+| Any other git host or CI | No webhook. CI calls `bugsentry diff` or `POST https://<host>/api/changes/scan`, see [change-scan-api.md](change-scan-api.md) |
 
 Webhooks return `202` immediately and the review runs in the background, so a single instance handles
 many repositories.

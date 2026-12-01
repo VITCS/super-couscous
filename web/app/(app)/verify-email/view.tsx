@@ -1,22 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useQueryParam } from "@/lib/useQueryParam";
 
 export default function VerifyView() {
-  const { token } = useParams<{ token: string }>();
+  const { value: token, ready } = useQueryParam("token");
   const [state, setState] = useState<{ ok: boolean; msg: string } | null>(null);
   const once = useRef(false);
 
   useEffect(() => {
-    if (once.current) return; // the link is single-use; don't double-submit in dev strict mode
+    if (!ready || once.current) return; // the link is single-use; don't double-submit in dev strict mode
     once.current = true;
+    if (!token) {
+      setState({ ok: false, msg: "This verification link is incomplete." });
+      return;
+    }
     api<{ email: string }>("/auth/verify-email", { method: "POST", json: { token } })
       .then((r) => setState({ ok: true, msg: `${r.email} is verified.` }))
       .catch((e) => setState({ ok: false, msg: (e as Error).message }));
-  }, [token]);
+  }, [token, ready]);
 
   return (
     <div className="auth">

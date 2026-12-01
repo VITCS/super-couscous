@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { useQueryParam } from "@/lib/useQueryParam";
 
 export default function ResetView() {
-  const { token } = useParams<{ token: string }>();
+  const { value: token } = useQueryParam("token");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);

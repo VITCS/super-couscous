@@ -36,7 +36,7 @@ export default function DependencyTable({ projectId }: { projectId?: string }) {
                 </td>
                 <td>{d.reachable ? <span className="chip chip--brand">Imported</span> : <span className="chip">Not imported</span>}</td>
                 <td><span className="chip">{d.ecosystem}</span></td>
-                {!projectId && <td><Link href={`/projects/${d.projectId}`}>{d.projectName}</Link></td>}
+                {!projectId && <td><Link href={`/project?id=${d.projectId}`}>{d.projectName}</Link></td>}
                 <td className="t-sub">{d.manifest}:{d.line}</td>
               </tr>
             ))}

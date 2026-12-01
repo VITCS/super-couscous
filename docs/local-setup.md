@@ -209,6 +209,16 @@ mv backend/data "backend/data.bak-$(date +%s)"
 ```
 The next start creates a fresh, empty database.
 
+## 8b. Test the production build (one program)
+
+```bash
+./scripts/build.sh
+BUGSENTRY_ADDR=127.0.0.1:8090 BUGSENTRY_DATA=/tmp/bugsentry-prod BUGSENTRY_APP_URL=http://127.0.0.1:8090 ./build/bugsentry
+```
+
+Open http://127.0.0.1:8090. The web app and API come from the same binary, with no Node.js running.
+Repeat the flows from section 6 against it.
+
 ## 9. Troubleshooting
 
 | Symptom | Fix |

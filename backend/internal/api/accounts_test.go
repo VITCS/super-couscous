@@ -30,7 +30,7 @@ func TestEmailVerificationAndPasswordReset(t *testing.T) {
 
 	anon := newClient(t, srv.URL)
 	anon.must(400, "POST", "/api/auth/verify-email", map[string]string{"token": "bogus"})
-	tok := mb.token(t, "vera@bugsentry.test", "/verify-email/")
+	tok := mb.token(t, "vera@bugsentry.test", "/verify-email?token=")
 	anon.must(200, "POST", "/api/auth/verify-email", map[string]string{"token": tok}) // works without being signed in
 	anon.must(400, "POST", "/api/auth/verify-email", map[string]string{"token": tok}) // single use
 	me, _ := u.must(200, "GET", "/api/me", nil)
@@ -54,7 +54,7 @@ func TestEmailVerificationAndPasswordReset(t *testing.T) {
 	}
 
 	// --- reset password
-	reset := mb.token(t, "vera@bugsentry.test", "/reset-password/")
+	reset := mb.token(t, "vera@bugsentry.test", "/reset-password?token=")
 	anon.must(400, "POST", "/api/auth/reset-password", map[string]string{"token": reset, "password": "short"})
 	anon.must(400, "POST", "/api/auth/reset-password", map[string]string{"token": "bogus", "password": "new-pass-123"})
 	other := newClient(t, srv.URL) // a second, already signed-in session
@@ -78,7 +78,7 @@ func TestEmailVerificationAndPasswordReset(t *testing.T) {
 	w := newClient(t, srv.URL)
 	w.must(201, "POST", "/api/auth/signup", map[string]string{"email": "walt@bugsentry.test", "password": "walt-pass-1", "name": "Walt"})
 	anon.must(200, "POST", "/api/auth/forgot-password", map[string]string{"email": "walt@bugsentry.test"})
-	r2, _ := anon.must(200, "POST", "/api/auth/reset-password", map[string]string{"token": mb.token(t, "walt@bugsentry.test", "/reset-password/"), "password": "walt-pass-2"})
+	r2, _ := anon.must(200, "POST", "/api/auth/reset-password", map[string]string{"token": mb.token(t, "walt@bugsentry.test", "/reset-password?token="), "password": "walt-pass-2"})
 	if r2["user"].(map[string]any)["emailVerified"] != true {
 		t.Fatal("reset should mark the email verified")
 	}

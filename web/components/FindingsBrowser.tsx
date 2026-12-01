@@ -189,7 +189,9 @@ export default function FindingsBrowser({ projectId, refreshKey = 0, onChange }:
   useEffect(() => {
     if (!ready) return;
     load();
-    const qs = new URLSearchParams();
+    // keep parameters the page owns (e.g. /project?id=…), rewrite only ours
+    const qs = new URLSearchParams(window.location.search);
+    for (const k of ["status", "severity", "product", "q", "finding", "welcome"]) qs.delete(k);
     Object.entries(filters).forEach(([k, v]) => v && k !== "status" && qs.set(k, v));
     if (filters.status !== "open") qs.set("status", filters.status);
     if (selected) qs.set("finding", selected);

@@ -1,23 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useQueryParam } from "@/lib/useQueryParam";
 
 interface InviteInfo { orgName: string; email: string; role: string; invitedBy: string; state: "pending" | "accepted" | "revoked" | "expired"; expiresAt: string; accountExists: boolean }
 
 export default function InviteView() {
-  const { token } = useParams<{ token: string }>();
+  const { value: tokenParam, ready } = useQueryParam("token");
+  const token = tokenParam ?? "";
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [me, setMe] = useState<{ email: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (!ready) return;
+    if (!token) {
+      setErr("This invite link is incomplete.");
+      return;
+    }
     api<InviteInfo>(`/invites/${token}`).then(setInfo).catch((e) => setErr(e.message));
     fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then(setMe).catch(() => {});
-  }, [token]);
+  }, [token, ready]);
 
   async function accept(body?: Record<string, string>) {
     setBusy(true);
@@ -33,10 +39,10 @@ export default function InviteView() {
 
   async function signOutAndSignIn() {
     await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = `/login?next=${encodeURIComponent(`/invite/${token}`)}`;
+    window.location.href = `/login?next=${encodeURIComponent(`/invite?token=${token}`)}`;
   }
 
-  const here = `/invite/${token}`;
+  const here = `/invite?token=${token}`;
   const signedInAsInvitee = me && info && me.email.toLowerCase() === info.email.toLowerCase();
 
   return (

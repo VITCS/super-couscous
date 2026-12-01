@@ -3,10 +3,19 @@
 Find, triage and fix security bugs before they ship. A **Go** API that does the scanning, plus a **Next.js** app for the marketing site and the product UI.
 
 ```
-backend/   Go 1.24+ API, scan engine and CLI (standard library only)
+backend/   Go 1.24+ API, scan engine and CLI (standard library only); embeds the web app for production
 web/       Next.js 16 app: marketing page (/) and product (/dashboard, /projects, …)
 docs/      feature-map.md (what was derived with REA and how it maps to BugSentry)
 ```
+
+## Production: one program
+
+```bash
+./scripts/build.sh          # → build/bugsentry: Go server with the Next.js app embedded
+BUGSENTRY_APP_URL=http://localhost:8080 ./build/bugsentry   # open http://localhost:8080
+```
+
+Or `docker build -t bugsentry .` for the same thing as an image. Details: [docs/deploy.md](docs/deploy.md).
 
 ## Run it locally
 

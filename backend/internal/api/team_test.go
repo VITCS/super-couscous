@@ -30,10 +30,10 @@ func TestTeamInvites(t *testing.T) {
 	// --- invite a new person, accept by creating an account
 	inv, _ := owner.must(201, "POST", "/api/team/invites", map[string]string{"email": "Bob@BugSentry.test", "role": "member"})
 	link := inv["link"].(string)
-	if !strings.HasPrefix(link, "http://app.test/invite/") || inv["emailSent"] != true || mb.count("bob@bugsentry.test", "invited you") != 1 {
+	if !strings.HasPrefix(link, "http://app.test/invite?token=") || inv["emailSent"] != true || mb.count("bob@bugsentry.test", "invited you") != 1 {
 		t.Fatalf("invite: %v", inv)
 	}
-	token := strings.TrimPrefix(link, "http://app.test/invite/")
+	token := strings.TrimPrefix(link, "http://app.test/invite?token=")
 	owner.must(409, "POST", "/api/team/invites", map[string]string{"email": "bob@bugsentry.test"})
 	owner.must(400, "POST", "/api/team/invites", map[string]string{"email": "not-an-email"})
 
@@ -70,7 +70,7 @@ func TestTeamInvites(t *testing.T) {
 	carol := newClient(t, srv.URL)
 	carol.must(201, "POST", "/api/auth/signup", map[string]string{"email": "carol@bugsentry.test", "password": "password-123", "name": "Carol"})
 	cInv, _ := owner.must(201, "POST", "/api/team/invites", map[string]string{"email": "carol@bugsentry.test", "role": "admin"})
-	cTok := strings.TrimPrefix(cInv["link"].(string), "http://app.test/invite/")
+	cTok := strings.TrimPrefix(cInv["link"].(string), "http://app.test/invite?token=")
 	if info, _ := anon.must(200, "GET", "/api/invites/"+cTok, nil); info["accountExists"] != true {
 		t.Fatal("carol has an account")
 	}
@@ -87,13 +87,13 @@ func TestTeamInvites(t *testing.T) {
 	// --- revoke and resend
 	d, _ := owner.must(201, "POST", "/api/team/invites", map[string]string{"email": "dave@bugsentry.test"})
 	owner.must(204, "DELETE", "/api/team/invites/"+d["id"].(string), nil)
-	if info, _ := anon.must(200, "GET", "/api/invites/"+strings.TrimPrefix(d["link"].(string), "http://app.test/invite/"), nil); info["state"] != "revoked" {
+	if info, _ := anon.must(200, "GET", "/api/invites/"+strings.TrimPrefix(d["link"].(string), "http://app.test/invite?token="), nil); info["state"] != "revoked" {
 		t.Fatalf("revoked invite state: %v", info)
 	}
 	e, _ := owner.must(201, "POST", "/api/team/invites", map[string]string{"email": "erin@bugsentry.test"})
 	re, _ := owner.must(200, "POST", "/api/team/invites/"+e["id"].(string)+"/resend", nil)
-	anon.must(404, "GET", "/api/invites/"+strings.TrimPrefix(e["link"].(string), "http://app.test/invite/"), nil)
-	anon.must(200, "GET", "/api/invites/"+strings.TrimPrefix(re["link"].(string), "http://app.test/invite/"), nil)
+	anon.must(404, "GET", "/api/invites/"+strings.TrimPrefix(e["link"].(string), "http://app.test/invite?token="), nil)
+	anon.must(200, "GET", "/api/invites/"+strings.TrimPrefix(re["link"].(string), "http://app.test/invite?token="), nil)
 
 	// --- roles
 	me, _ := bob.must(200, "GET", "/api/me", nil)

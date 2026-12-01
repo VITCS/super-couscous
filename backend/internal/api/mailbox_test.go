@@ -60,5 +60,5 @@ func (m *mailbox) count(to, subjectContains string) int {
 // verifyEmail follows the emailed verification link for `email`.
 func verifyEmail(t *testing.T, c *client, mb *mailbox, email string) {
 	t.Helper()
-	c.must(200, "POST", "/api/auth/verify-email", map[string]string{"token": mb.token(t, email, "/verify-email/")})
+	c.must(200, "POST", "/api/auth/verify-email", map[string]string{"token": mb.token(t, email, "/verify-email?token=")})
 }

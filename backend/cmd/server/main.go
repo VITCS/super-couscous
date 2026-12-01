@@ -47,7 +47,11 @@ import (
 	"github.com/VITCS/super-couscous/backend/internal/github"
 	"github.com/VITCS/super-couscous/backend/internal/mail"
 	"github.com/VITCS/super-couscous/backend/internal/store"
+	"github.com/VITCS/super-couscous/backend/internal/webui"
 )
+
+// version is set at build time (scripts/build.sh).
+var version = "dev"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -160,14 +164,32 @@ func main() {
 	} else {
 		log.Print("payments: manual mode (set DODO_API_KEY to enable Dodo Payments)")
 	}
+	// One binary: the embedded web app and the API on the same origin.
+	var handler http.Handler = app.Handler()
+	if webui.Available() {
+		apiH, ui := handler, webui.Handler()
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+				apiH.ServeHTTP(w, r)
+				return
+			}
+			ui.ServeHTTP(w, r)
+		})
+		log.Printf("web: serving the embedded app at http://%s", addr)
+		if os.Getenv("BUGSENTRY_APP_URL") == "" {
+			log.Printf("warning: set BUGSENTRY_APP_URL to this server's public URL (used in emails, invites and checkout links)")
+		}
+	} else {
+		log.Print("web: no embedded app in this build (API only; build with scripts/build.sh to include it)")
+	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           app.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 	}
-	log.Printf("BugSentry API listening on http://%s (data: %s)", addr, dir)
+	log.Printf("BugSentry %s listening on http://%s (data: %s)", version, addr, dir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

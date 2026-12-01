@@ -66,7 +66,7 @@ func (a *API) inviteURL(token string) string {
 	if base == "" {
 		base = "http://localhost:3000"
 	}
-	return base + "/invite/" + token
+	return base + "/invite?token=" + token
 }
 
 func (a *API) sendInviteEmail(inv *store.Invite, orgName, inviter, link string) bool {

@@ -483,9 +483,10 @@ db '[.subscriptions[] | select(.status=="active" and (.cancelAtPeriodEnd|not)) |
 | # | Steps | Expected |
 |---|---|---|
 | 14.1 | In a private window sign up bob@… | Bob sees no projects, findings or memories from Alice |
-| 14.2 | Copy an Alice project URL `/projects/prj_…` into Bob's window | "project not found" |
+| 14.2 | Copy an Alice project URL `/project?id=prj_…` into Bob's window | "project not found" |
 | 14.3 | `curl -s localhost:8080/api/findings` (no cookie) | 401 |
 | 14.4 | Get a token for Bob: `T=$(curl -s -X POST localhost:8080/api/auth/login -d '{"email":"bob@bugsentry.test","password":"bob-pass-2026"}' \| jq -r .token)`, then `curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" localhost:8080/api/admin/overview` | `403` |
+| 14.4b | Old-style links `/invite/<token>`, `/verify-email/<token>`, `/projects/<id>` (single binary) | 301 redirect to the `?token=` / `?id=` page |
 | 14.5 | Paste-code project with a file path `../../etc/evil` | Saved inside the project as `etc/evil`, never outside `backend/data/projects/<id>/` |
 | 14.6 | Visit `/login?next=//evil.example` and sign in | Lands on /dashboard, not the external site |
 | 14.7 | Remove admin@ from `BUGSENTRY_ADMIN_EMAILS`, restart the API, sign in as admin | No Admin console link; /api/admin/* returns 403 |

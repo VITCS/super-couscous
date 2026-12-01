@@ -6,3 +6,7 @@ web/.next/
 .env
 .sandbox/
 web/.next-sandbox/
+build/
+web/.next-embed/
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/.gitkeep

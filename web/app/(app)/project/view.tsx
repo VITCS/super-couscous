@@ -1,14 +1,16 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell, { useToast } from "@/components/AppShell";
 import FindingsBrowser from "@/components/FindingsBrowser";
 import DependencyTable from "@/components/DependencyTable";
 import { api, timeAgo, type Project, type Scan } from "@/lib/api";
+import { useQueryParam } from "@/lib/useQueryParam";
 
 export default function ProjectView() {
-  const { id } = useParams<{ id: string }>();
+  const { value: idParam, ready } = useQueryParam("id");
+  const id = idParam ?? "";
   const router = useRouter();
   const toast = useToast();
   const [project, setProject] = useState<Project | null>(null);
@@ -22,6 +24,7 @@ export default function ProjectView() {
   const zipRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
+    if (!id) return;
     try {
       const r = await api<{ project: Project; files: string[] }>(`/projects/${id}`);
       setProject(r.project);
@@ -82,6 +85,7 @@ export default function ProjectView() {
         <button className="btn btn--primary" onClick={rescan} disabled={busy}>{busy ? "Scanning…" : "Rescan"}</button>
       </>}
     >
+      {ready && !id && <div className="err">No project selected. <a href="/projects">Back to projects</a></div>}
       {err && <div className="err">{err}</div>}
       {last && (
         <div className="stats">

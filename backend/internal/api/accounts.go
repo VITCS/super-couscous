@@ -93,7 +93,7 @@ func (a *API) appBase() string {
 func (a *API) sendVerification(u *store.User, raw string) {
 	a.deliver(u.Email, "Verify your email for BugSentry",
 		"Hi "+u.Name+",\n\nConfirm this is your email address to finish setting up BugSentry:",
-		a.appBase()+"/verify-email/"+raw,
+		a.appBase()+"/verify-email?token="+raw,
 		"The link expires in 48 hours. If you didn't create an account, you can ignore this email.")
 }
 
@@ -186,7 +186,7 @@ func (a *API) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if raw != "" {
 		a.deliver(user.Email, "Reset your BugSentry password",
 			"Hi "+user.Name+",\n\nSomeone (hopefully you) asked to reset your BugSentry password. Choose a new one here:",
-			a.appBase()+"/reset-password/"+raw,
+			a.appBase()+"/reset-password?token="+raw,
 			"The link expires in 1 hour and works once. If you didn't ask for this, ignore this email; your password won't change.")
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "If an account exists for that email, we've sent a link to reset the password."})

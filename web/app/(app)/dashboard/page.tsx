@@ -89,7 +89,7 @@ export default function DashboardPage() {
               <tbody>
                 {d.recentScans.map((s) => (
                   <tr key={s.id}>
-                    <td><Link href={`/projects/${s.projectId}`} className="t-title">{s.projectName}</Link></td>
+                    <td><Link href={`/project?id=${s.projectId}`} className="t-title">{s.projectName}</Link></td>
                     <td><span className="chip">{s.trigger}</span></td>
                     <td className="row">
                       <span className="chip">{s.counts.open ?? 0} open</span>

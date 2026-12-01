@@ -55,7 +55,7 @@ export default function ProjectsPage() {
     setBusy("Creating sample project and scanning…");
     try {
       const r = await api<{ project: Project }>("/projects/sample", { method: "POST" });
-      router.push(`/projects/${r.project.id}`);
+      router.push(`/project?id=${r.project.id}`);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(null);
@@ -79,7 +79,7 @@ export default function ProjectsPage() {
       }
       setBusy("Scanning…");
       await api(`/projects/${p.id}/scan`, { method: "POST" });
-      router.push(`/projects/${p.id}`);
+      router.push(`/project?id=${p.id}`);
     } catch (e2) {
       setErr((e2 as Error).message);
       setBusy(null);
@@ -110,8 +110,8 @@ export default function ProjectsPage() {
             <thead><tr><th>Project</th><th>Open findings</th><th>Source</th><th>Files</th><th>Last scan</th></tr></thead>
             <tbody>
               {projects.map((p) => (
-                <tr key={p.id} className="clickable" onClick={() => router.push(`/projects/${p.id}`)}>
-                  <td><Link href={`/projects/${p.id}`} className="t-title">{p.name}</Link></td>
+                <tr key={p.id} className="clickable" onClick={() => router.push(`/project?id=${p.id}`)}>
+                  <td><Link href={`/project?id=${p.id}`} className="t-title">{p.name}</Link></td>
                   <td className="row">
                     {(p.counts?.critical ?? 0) > 0 && <span className="sev sev--critical">{p.counts!.critical} critical</span>}
                     {(p.counts?.high ?? 0) > 0 && <span className="sev sev--high">{p.counts!.high} high</span>}

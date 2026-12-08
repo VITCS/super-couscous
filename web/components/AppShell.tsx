@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, ApiError, type User } from "@/lib/api";
+import { api, ApiError, hardNavigate, type User } from "@/lib/api";
 
 const UserCtx = createContext<User | null>(null);
 export const useUser = () => useContext(UserCtx);
@@ -62,7 +62,7 @@ export default function AppShell({
 
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch((e: ApiError) => e);
-    window.location.href = "/login";
+    hardNavigate("/login");
   }
 
   if (!publicPage && !user) {

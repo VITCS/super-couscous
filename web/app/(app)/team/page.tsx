@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AppShell, { useToast } from "@/components/AppShell";
-import { api, timeAgo } from "@/lib/api";
+import { api, hardNavigate, timeAgo } from "@/lib/api";
 
 interface Member { id: string; email: string; name: string; role: "owner" | "admin" | "member"; lastLoginAt?: string; createdAt: string }
 interface PendingInvite { id: string; email: string; role: string; invitedBy: string; createdAt: string; expiresAt: string; emailSent: boolean }
@@ -154,7 +154,7 @@ export default function TeamPage() {
                     {self && soleOwner ? (
                       <span className="muted" title="Make someone else an owner before leaving">Only owner</span>
                     ) : self ? (
-                      <button className="btn btn--sm btn--danger" onClick={() => window.confirm("Leave this team? You'll move to your own new Free workspace and lose access to this team's projects.") && act(() => api(`/team/members/${m.id}`, { method: "DELETE" }).then(() => { window.location.href = "/projects"; }), "You left the team")}>Leave</button>
+                      <button className="btn btn--sm btn--danger" onClick={() => window.confirm("Leave this team? You'll move to your own new Free workspace and lose access to this team's projects.") && act(() => api(`/team/members/${m.id}`, { method: "DELETE" }).then(() => hardNavigate("/projects")), "You left the team")}>Leave</button>
                     ) : t.canManage && (isOwner || m.role === "member") ? (
                       <button className="btn btn--sm btn--danger" onClick={() => window.confirm(`Remove ${m.name}? They keep their account but lose access to this team.`) && act(() => api(`/team/members/${m.id}`, { method: "DELETE" }), `${m.name} removed`)}>Remove</button>
                     ) : null}

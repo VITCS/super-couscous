@@ -93,6 +93,7 @@ Create the token in **Settings → CLI & CI token**.
 ```bash
 go -C backend test ./...     # engine, Dodo webhook signatures, TestEndToEnd, TestDodoPayments (fake Dodo API)
 npm --prefix web run build
+npm --prefix web run lint               # ESLint (Next.js rules); CI runs it too
 ```
 
 For a manual release check, follow [docs/admin-verification-guide.md](docs/admin-verification-guide.md).

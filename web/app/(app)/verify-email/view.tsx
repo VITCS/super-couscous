@@ -11,30 +11,28 @@ export default function VerifyView() {
   const once = useRef(false);
 
   useEffect(() => {
-    if (!ready || once.current) return; // the link is single-use; don't double-submit in dev strict mode
+    if (!ready || !token || once.current) return; // the link is single-use; don't double-submit in dev strict mode
     once.current = true;
-    if (!token) {
-      setState({ ok: false, msg: "This verification link is incomplete." });
-      return;
-    }
     api<{ email: string }>("/auth/verify-email", { method: "POST", json: { token } })
       .then((r) => setState({ ok: true, msg: `${r.email} is verified.` }))
       .catch((e) => setState({ ok: false, msg: (e as Error).message }));
   }, [token, ready]);
 
+  const result = ready && !token ? { ok: false, msg: "This verification link is incomplete." } : state;
+
   return (
     <div className="auth">
       <div className="card auth__card">
         <Link href="/" style={{ justifySelf: "center" }}><img src="/assets/logo.svg" alt="BugSentry" /></Link>
-        {!state && <p className="center muted">Verifying your email…</p>}
-        {state?.ok && (<>
+        {!result && <p className="center muted">Verifying your email…</p>}
+        {result?.ok && (<>
           <h1>Email verified ✓</h1>
-          <p className="center muted">{state.msg} You now have full access.</p>
+          <p className="center muted">{result.msg} You now have full access.</p>
           <Link className="btn btn--primary" href="/dashboard">Go to BugSentry</Link>
         </>)}
-        {state && !state.ok && (<>
+        {result && !result.ok && (<>
           <h1>Couldn’t verify</h1>
-          <div className="err">{state.msg}</div>
+          <div className="err">{result.msg}</div>
           <p className="center muted">Sign in and use <b>Resend link</b> in the yellow banner to get a new one.</p>
           <Link className="btn" href="/dashboard">Go to BugSentry</Link>
         </>)}

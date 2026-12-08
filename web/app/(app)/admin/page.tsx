@@ -83,6 +83,7 @@ export default function AdminPage() {
       setErr((e as Error).message);
     }
   }, [q]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount; state is set when the request resolves
   useEffect(() => { load(); }, [load]);
 
   return (

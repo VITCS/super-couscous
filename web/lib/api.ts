@@ -214,11 +214,20 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
-      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+      hardNavigate(`/login?next=${encodeURIComponent(window.location.pathname)}`);
     }
     throw new ApiError(res.status, (body as { error?: string }).error ?? `Request failed (${res.status})`);
   }
   return body as T;
+}
+
+/**
+ * Full page load to an app path. Used when the signed-in user or team changes
+ * (sign in/out, joining or leaving a team), so no state from the previous
+ * session survives, unlike a client-side router.push.
+ */
+export function hardNavigate(path: string) {
+  window.location.href = path;
 }
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];

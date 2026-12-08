@@ -61,12 +61,6 @@ function Drawer({ f, onChanged, onClose }: { f: Finding; onChanged: (msg: string
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    setReason("");
-    setRemember(false);
-    setErr(null);
-  }, [f.id]);
-
   async function triage(status: string) {
     setBusy(true);
     setErr(null);
@@ -166,9 +160,10 @@ export default function FindingsBrowser({ projectId, refreshKey = 0, onChange }:
   const [selected, setSelected] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // initial filters from the URL (read in effect, not during render)
+  // initial filters from the URL, read once after hydration (the static HTML has no URL)
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from the URL
     setFilters((f) => ({ status: p.get("status") ?? f.status, severity: p.get("severity") ?? "", product: p.get("product") ?? "", q: p.get("q") ?? "" }));
     setSelected(p.get("finding"));
     setReady(true);
@@ -188,6 +183,7 @@ export default function FindingsBrowser({ projectId, refreshKey = 0, onChange }:
 
   useEffect(() => {
     if (!ready) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch; state is set when the request resolves
     load();
     // keep parameters the page owns (e.g. /project?id=…), rewrite only ours
     const qs = new URLSearchParams(window.location.search);
@@ -248,6 +244,7 @@ export default function FindingsBrowser({ projectId, refreshKey = 0, onChange }:
         </div>
         {current && (
           <Drawer
+            key={current.id} // a fresh form for each finding
             f={current}
             onClose={() => setSelected(null)}
             onChanged={(msg) => { toast.show(msg); load(); onChange?.(); }}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import AppShell, { useToast } from "@/components/AppShell";
 import { api, timeAgo, type Project } from "@/lib/api";
+import { useQueryParam } from "@/lib/useQueryParam";
 
 const STARTER = `# Paste one or more files. Start each file with a line like:
 # --- path/to/file.py
@@ -43,13 +44,10 @@ export default function ProjectsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [welcome, setWelcome] = useState(false);
+  const welcome = useQueryParam("welcome").value !== null;
 
   const load = () => api<Project[]>("/projects").then(setProjects).catch((e) => setErr(e.message));
-  useEffect(() => {
-    load();
-    setWelcome(new URLSearchParams(window.location.search).has("welcome"));
-  }, []);
+  useEffect(() => { load(); }, []);
 
   async function loadSample() {
     setBusy("Creating sample project and scanning…");

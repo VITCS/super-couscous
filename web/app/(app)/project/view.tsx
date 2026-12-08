@@ -34,6 +34,7 @@ export default function ProjectView() {
       setErr((e as Error).message);
     }
   }, [id]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount; state is set when the request resolves
   useEffect(() => { load(); }, [load]);
 
   async function rescan() {

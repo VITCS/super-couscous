@@ -36,7 +36,7 @@ jobs:
         run: go -C backend test -race -count=1 ./...
 
   web:
-    name: Web (types, build)
+    name: Web (lint, types, build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,6 +47,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+        working-directory: web
+      - name: Lint
+        run: npm run lint
         working-directory: web
       - name: Type-check
         run: npm run typecheck

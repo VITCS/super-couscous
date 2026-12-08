@@ -1,5 +1,7 @@
 # BugSentry
 
+[![CI](https://github.com/VITCS/super-couscous/actions/workflows/ci.yml/badge.svg)](https://github.com/VITCS/super-couscous/actions/workflows/ci.yml)
+
 Find, triage and fix security bugs before they ship. A **Go** API that does the scanning, plus a **Next.js** app for the marketing site and the product UI.
 
 ```

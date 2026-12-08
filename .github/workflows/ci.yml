@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Go (vet, format, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l backend)
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need gofmt:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet
+        run: go -C backend vet ./...
+      - name: go test (race detector)
+        run: go -C backend test -race -count=1 ./...
+
+  web:
+    name: Web (types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Type-check
+        run: npm run typecheck
+        working-directory: web
+      - name: next build
+        run: npm run build
+        working-directory: web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  release:
+    name: Single binary (build + smoke test)
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # version from git describe; base branch for the PR check below
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build build/bugsentry and build/bugsentry-cli
+        run: ./scripts/build.sh
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Smoke test the binary
+        run: |
+          data=$(mktemp -d)
+          BUGSENTRY_ADDR=127.0.0.1:8080 BUGSENTRY_DATA="$data" BUGSENTRY_APP_URL=http://127.0.0.1:8080 \
+            ./build/bugsentry > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/api/health && break; sleep 1; done
+          check() { # path, expected status
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$1")
+            echo "$1 -> $code"; [ "$code" = "$2" ] || { cat server.log; exit 1; }
+          }
+          check /api/health 200
+          check / 200
+          check /login 200
+          check /project 200
+          check /no-such-page 404
+          check /invite/0123456789abcdef0123 301
+          grep -q '<title>' <(curl -s http://127.0.0.1:8080/) || { echo "no HTML from /"; exit 1; }
+      - name: BugSentry check of this pull request (report only)
+        if: github.event_name == 'pull_request'
+        run: |
+          ./build/bugsentry-cli diff --local --base "origin/${{ github.base_ref }}" \
+            --format markdown --output bugsentry.md --fail-on never
+          cat bugsentry.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bugsentry-linux-amd64
+          path: build/
+          retention-days: 14
+
+  docker:
+    name: Docker image (build + health check)
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: bugsentry:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run the image
+        run: |
+          docker run -d --name bugsentry -p 8080:8080 -e BUGSENTRY_APP_URL=http://127.0.0.1:8080 bugsentry:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/api/health && exit 0; sleep 1; done
+          docker logs bugsentry; exit 1

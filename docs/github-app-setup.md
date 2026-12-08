@@ -47,8 +47,9 @@ use the org's **Settings → Developer settings**.
 | Contents | Read-only | Read changed files at the PR head commit |
 | Metadata | Read-only | Required by GitHub |
 
-**Subscribe to events:** *Pull request*, *Pull request review comment*, *Pull request review thread*. The *Installation* and *Installation repositories*
-events are sent automatically to every app.
+**Subscribe to events:** *Pull request*, *Pull request review comment*, *Pull request review thread*, and for
+[on-demand reviews](on-demand-review.md) *Issue comment*, *Check run* and *Check suite*. The *Installation* and
+*Installation repositories* events are sent automatically to every app.
 
 Create the app, then:
 - Note the **App ID**, which becomes `GITHUB_APP_ID`.
@@ -62,7 +63,7 @@ export GITHUB_APP_ID=123456
 export GITHUB_APP_SLUG=bugsentry
 export GITHUB_WEBHOOK_SECRET=<the secret from step 1>
 export GITHUB_APP_PRIVATE_KEY_FILE=/secure/path/bugsentry.private-key.pem
-# GitHub Enterprise Server only:
+# GitHub Enterprise Server only (internal CA: also BUGSENTRY_SCM_CA_FILE, see private-git-hosts.md):
 # export GITHUB_API_URL=https://github.example.com/api/v3
 # export GITHUB_WEB_URL=https://github.example.com
 ```

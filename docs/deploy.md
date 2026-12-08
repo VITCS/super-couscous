@@ -47,6 +47,9 @@ BUGSENTRY_ADMIN_EMAILS=you@example.com \
 | `BUGSENTRY_DATA` | A persistent directory (JSON store, project files, `secret.key`). Back it up |
 | `BUGSENTRY_PUBLIC_API_URL` | Same URL; lets BugSentry create GitLab/Bitbucket webhooks itself |
 
+Internal GitLab or GitHub Enterprise Server: `BUGSENTRY_TRUSTED_SCM_HOSTS` and `BUGSENTRY_SCM_CA_FILE`, see
+[private-git-hosts.md](private-git-hosts.md).
+
 Optional integrations use the same variables as before: SMTP, GitHub App, Dodo Payments. See
 `.env.example`, [github-app-setup.md](github-app-setup.md),
 [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md) and [dodo-payments-setup.md](dodo-payments-setup.md).

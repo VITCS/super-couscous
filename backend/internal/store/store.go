@@ -87,9 +87,10 @@ type UsageEvent struct {
 }
 
 type Org struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	ReviewMode string    `json:"reviewMode,omitempty"` // "" or auto: every PR; on_demand: only when asked
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 type Project struct {
@@ -207,9 +208,11 @@ type PRFinding struct {
 // PRScan records one scan of a pull request head commit.
 type PRScan struct {
 	ID             string      `json:"id"`
-	Provider       string      `json:"provider"`         // github | gitlab | bitbucket | api
-	Source         string      `json:"source,omitempty"` // api: the CI system or tool that sent it
-	Ref            string      `json:"ref,omitempty"`    // api: branch or ref being changed
+	Provider       string      `json:"provider"`          // github | gitlab | bitbucket | api
+	Source         string      `json:"source,omitempty"`  // api: the CI system or tool that sent it
+	Ref            string      `json:"ref,omitempty"`     // api: branch or ref being changed
+	Trigger        string      `json:"trigger,omitempty"` // auto | command | rerun | reviewer | api
+	RequestedBy    string      `json:"requestedBy,omitempty"`
 	ConnectionID   string      `json:"connectionId,omitempty"`
 	OrgID          string      `json:"orgId"`
 	InstallationID int64       `json:"installationId"`

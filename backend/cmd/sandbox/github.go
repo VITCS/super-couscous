@@ -32,6 +32,7 @@ type GitHub struct {
 	threads  []*ghThread
 	reviews  int
 	calls    []string
+	convo    []string // pull request conversation (on-demand requests and replies)
 }
 
 type ghInstall struct {
@@ -124,6 +125,15 @@ func (g *GitHub) api(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/installation/repositories":
 		writeJSON(w, 200, map[string]any{"repositories": []any{map[string]any{"full_name": "acme/shop"}}})
+	case r.Method == "GET" && p == pr:
+		writeJSON(w, 200, map[string]any{"number": 7, "title": "Add data loader and reporting", "html_url": g.s.cfg.base() + "/github#pr",
+			"state": "open", "user": map[string]any{"login": "developer"}, "head": map[string]any{"sha": g.repo.SHA()}})
+	case r.Method == "POST" && p == "/repos/acme/shop/issues/7/comments":
+		g.convo = append(g.convo, g.bot()+": "+str(body["body"]))
+		writeJSON(w, 201, map[string]any{"id": 90000 + len(g.convo)})
+	case r.Method == "POST" && strings.HasPrefix(p, "/repos/acme/shop/issues/comments/") && strings.HasSuffix(p, "/reactions"):
+		g.convo = append(g.convo, g.bot()+" reacted :"+str(body["content"])+":")
+		writeJSON(w, 201, map[string]any{"id": 1})
 	case p == pr+"/files":
 		var out []any
 		for _, path := range g.repo.Paths() {
@@ -301,7 +311,12 @@ func (g *GitHub) dashboard(w http.ResponseWriter, r *http.Request) {
 		for _, a := range [][2]string{{"open", "Open pull request"}, {"fix", "Push a fix (yaml.safe_load)"}, {"reset", "Reset to vulnerable code"}} {
 			fmt.Fprintf(b, `<form method="post" action="/github-action"><button class="btn%s" name="do" value="%s">%s</button></form>`, map[bool]string{true: "", false: " s"}[a[0] == "open"], a[0], a[1])
 		}
-		b.WriteString(`</div><h2 style="margin-top:14px">Checks</h2><table><tr><th>#</th><th>Commit</th><th>Status</th><th>Title</th><th>Annotations</th></tr>`)
+		b.WriteString(`</div><p class="muted" style="margin:10px 0 4px">On-demand review (set "Only when asked" on BugSentry’s Integrations page to see the difference):</p><div class="row">`)
+		for _, a := range [][2]string{{"review-maintainer", "Comment /bugsentry review (maintainer)"}, {"review-outsider", "Comment /bugsentry review (outsider)"}, {"rerun", "Re-run the BugSentry check"}} {
+			fmt.Fprintf(b, `<form method="post" action="/github-action"><button class="btn s" name="do" value="%s">%s</button></form>`, a[0], a[1])
+		}
+		b.WriteString(`</div><h2 style="margin-top:14px">Conversation</h2><pre>` + esc(strings.Join(g.convo, "\n")) + `</pre>`)
+		b.WriteString(`<h2 style="margin-top:14px">Checks</h2><table><tr><th>#</th><th>Commit</th><th>Status</th><th>Title</th><th>Annotations</th></tr>`)
 		for i := len(g.checks) - 1; i >= 0; i-- {
 			c := g.checks[i]
 			cls := "ok"
@@ -365,6 +380,26 @@ func (g *GitHub) action(w http.ResponseWriter, r *http.Request) {
 	case "reset":
 		g.repo.Reset()
 		g.send("pull_request", g.prPayload("synchronize", inst))
+	case "review-maintainer", "review-outsider":
+		login := strings.TrimPrefix(do, "review-")
+		assoc := map[string]string{"maintainer": "MEMBER", "outsider": "NONE"}[login]
+		g.mu.Lock()
+		g.convo = append(g.convo, login+": /bugsentry review")
+		n := len(g.convo)
+		g.mu.Unlock()
+		p := g.prPayload("created", inst)
+		delete(p, "pull_request")
+		p["issue"] = map[string]any{"number": 7, "pull_request": map[string]any{"url": g.s.cfg.base() + "/github/repos/acme/shop/pulls/7"}}
+		p["comment"] = map[string]any{"id": 88000 + n, "body": "/bugsentry review", "author_association": assoc,
+			"html_url": g.s.cfg.base() + "/github#pr", "user": map[string]any{"login": login, "type": "User"}}
+		g.send("issue_comment", p)
+	case "rerun":
+		p := g.prPayload("rerequested", inst)
+		delete(p, "pull_request")
+		p["sender"] = map[string]any{"login": "maintainer", "type": "User"}
+		p["check_run"] = map[string]any{"head_sha": g.repo.SHA(), "app": map[string]any{"id": g.s.cfg.GitHubAppID},
+			"pull_requests": []any{map[string]any{"number": 7}}}
+		g.send("check_run", p)
 	default:
 		if th == nil {
 			break

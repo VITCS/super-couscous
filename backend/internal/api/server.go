@@ -121,6 +121,8 @@ func (a *API) Handler() http.Handler {
 	m.Handle("GET /api/integrations/scm", auth(a.listSCM))
 	m.Handle("POST /api/integrations/scm", auth(a.createSCM))
 	m.Handle("DELETE /api/integrations/scm/{id}", auth(a.deleteSCM))
+	m.Handle("GET /api/integrations/review-settings", auth(a.getReviewSettings))
+	m.Handle("PUT /api/integrations/review-settings", auth(a.putReviewSettings))
 	m.Handle("GET /api/suppressions", auth(a.listSuppressions))
 	m.Handle("DELETE /api/suppressions/{id}", auth(a.deleteSuppression))
 

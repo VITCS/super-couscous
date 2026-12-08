@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -19,14 +20,16 @@ import (
 
 // SCMConfig configures GitLab/Bitbucket connections.
 type SCMConfig struct {
-	PublicAPIURL string // where GitLab/Bitbucket can reach this API (enables automatic webhooks)
-	AllowPrivate bool   // allow http and private-network hosts (local development and tests only)
-	BitbucketAPI string // override for tests; default https://api.bitbucket.org/2.0
+	PublicAPIURL string        // where GitLab/Bitbucket can reach this API (enables automatic webhooks)
+	AllowPrivate bool          // allow http and private-network hosts (local development and tests only)
+	Net          scm.NetPolicy // trusted internal code hosts, set by the administrator
+	BitbucketAPI string        // override for tests; default https://api.bitbucket.org/2.0
 }
 
 // WithSCM attaches GitLab/Bitbucket settings.
 func (a *API) WithSCM(c SCMConfig) *API {
 	c.PublicAPIURL = strings.TrimRight(c.PublicAPIURL, "/")
+	c.Net.AllowAll = c.Net.AllowAll || c.AllowPrivate
 	if c.BitbucketAPI == "" {
 		c.BitbucketAPI = bitbucket.DefaultAPI
 	}
@@ -34,7 +37,16 @@ func (a *API) WithSCM(c SCMConfig) *API {
 	return a
 }
 
-func (a *API) scmHTTP() *http.Client { return scm.SafeClient(a.scmc.AllowPrivate) }
+func (a *API) scmHTTP() *http.Client { return a.scmc.Net.Client() }
+
+// hostError explains a refused private-network connection, or returns the error as is.
+func (a *API) hostError(prefix string, err error) string {
+	if errors.Is(err, scm.ErrPrivateAddress) {
+		return "That server is on a private network, which BugSentry doesn't connect to unless your BugSentry administrator trusts it. " +
+			"Ask them to add the host to BUGSENTRY_TRUSTED_SCM_HOSTS (and its certificate authority to BUGSENTRY_SCM_CA_FILE if it uses an internal one)."
+	}
+	return prefix + err.Error()
+}
 
 func (a *API) webhookURL(provider, connID string) string {
 	base := a.scmc.PublicAPIURL
@@ -87,7 +99,8 @@ func (a *API) listSCM(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	})
-	writeJSON(w, 200, map[string]any{"connections": out, "autoWebhooks": a.scmc.PublicAPIURL != "", "canManage": canManage(u)})
+	writeJSON(w, 200, map[string]any{"connections": out, "autoWebhooks": a.scmc.PublicAPIURL != "", "canManage": canManage(u),
+		"trustedHosts": a.scmc.Net.Describe(), "httpAllowed": a.scmc.Net.AllowHTTP})
 }
 
 // POST /api/integrations/scm {provider, baseUrl, repo, token}
@@ -122,7 +135,7 @@ func (a *API) createSCM(w http.ResponseWriter, r *http.Request) {
 		if base == "" {
 			base = "https://gitlab.com"
 		}
-		base, err := scm.ValidateBaseURL(base, a.scmc.AllowPrivate)
+		base, err := a.scmc.Net.ValidateBaseURL(base)
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
@@ -130,7 +143,7 @@ func (a *API) createSCM(w http.ResponseWriter, r *http.Request) {
 		c := &gitlab.Client{BaseURL: base, Token: in.Token, HTTP: a.scmHTTP()}
 		proj, err := c.GetProject(ctx, in.Repo)
 		if err != nil {
-			writeErr(w, 400, "GitLab rejected the token or project: "+err.Error())
+			writeErr(w, 400, a.hostError("GitLab rejected the token or project: ", err))
 			return
 		}
 		bot, err := c.CurrentUser(ctx)
@@ -344,6 +357,13 @@ func (a *API) gitlabWebhook(w http.ResponseWriter, r *http.Request) {
 		MergeRequest struct {
 			IID int `json:"iid"`
 		} `json:"merge_request"`
+		Reviewers []gitlab.User `json:"reviewers"`
+		Changes   struct {
+			Reviewers struct {
+				Previous []gitlab.User `json:"previous"`
+				Current  []gitlab.User `json:"current"`
+			} `json:"reviewers"`
+		} `json:"changes"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		writeErr(w, 400, "invalid payload")
@@ -352,14 +372,56 @@ func (a *API) gitlabWebhook(w http.ResponseWriter, r *http.Request) {
 	a.touchConn(conn.ID)
 	result := "ignored"
 	oa := p.ObjectAttributes
+	isBot := func(users []gitlab.User) bool {
+		for _, u := range users {
+			if conn.BotID != "" && strconv.FormatInt(u.ID, 10) == conn.BotID {
+				return true
+			}
+		}
+		return false
+	}
 	switch p.ObjectKind {
 	case "merge_request":
-		if oa.State != "opened" || !(oa.Action == "open" || oa.Action == "reopen" || (oa.Action == "update" && oa.OldRev != "")) {
+		if oa.State != "opened" {
 			break
 		}
-		scan := a.newPRScan(store.PRScan{Provider: "gitlab", ConnectionID: conn.ID, OrgID: conn.OrgID, Repo: conn.Repo, Number: oa.IID,
-			Title: oa.Title, Author: p.User.Username, URL: oa.URL, HeadSHA: oa.LastCommit.ID})
-		prov, err := a.newGitLabProvider(conn, oa.IID, oa.LastCommit.ID)
+		pushed := oa.Action == "update" && oa.OldRev != ""
+		trigger := ""
+		switch {
+		case oa.Action == "update" && isBot(p.Changes.Reviewers.Current) && !isBot(p.Changes.Reviewers.Previous):
+			trigger = triggerReviewer // someone just asked BugSentry for a review
+		case a.reviewMode(conn.OrgID) == reviewAuto:
+			if oa.Action == "open" || oa.Action == "reopen" || pushed {
+				trigger = triggerAuto
+			}
+		case pushed && isBot(p.Reviewers):
+			trigger = triggerReviewer // on demand: re-review new commits while BugSentry stays a reviewer
+		}
+		if trigger == "" {
+			if a.reviewMode(conn.OrgID) == reviewOnDemand {
+				result = "on-demand mode: add BugSentry as a reviewer or comment /bugsentry review"
+			}
+			break
+		}
+		iid, sha, by, userID := oa.IID, oa.LastCommit.ID, p.User.Username, p.User.ID
+		if trigger == triggerReviewer && a.alreadyReviewed("gitlab", conn.ID, conn.Repo, iid, sha) {
+			result = "already reviewed this commit"
+			break
+		}
+		scanTmpl := store.PRScan{Provider: "gitlab", ConnectionID: conn.ID, OrgID: conn.OrgID, Repo: conn.Repo, Number: iid,
+			Title: oa.Title, Author: by, URL: oa.URL, HeadSHA: sha, Trigger: trigger}
+		if trigger == triggerReviewer {
+			scanTmpl.RequestedBy = by
+			a.bg.Add(1)
+			go func() {
+				defer a.bg.Done()
+				a.gitlabRequestedReview(conn, iid, userID, scanTmpl)
+			}()
+			result = "review requested"
+			break
+		}
+		scan := a.newPRScan(scanTmpl)
+		prov, err := a.newGitLabProvider(conn, iid, sha)
 		if err != nil {
 			a.finishPRScan(scan.ID, func(x *store.PRScan) { x.Status, x.Error = "failed", err.Error() })
 			result = "error"
@@ -368,6 +430,17 @@ func (a *API) gitlabWebhook(w http.ResponseWriter, r *http.Request) {
 		a.startReview(prov, scan)
 		result = "scan started " + scan.ID
 	case "note":
+		if oa.NoteableType == "MergeRequest" && scm.IsReviewRequest(oa.Note) && strconv.FormatInt(p.User.ID, 10) != conn.BotID {
+			iid, by, userID := p.MergeRequest.IID, p.User.Username, p.User.ID
+			a.bg.Add(1)
+			go func() {
+				defer a.bg.Done()
+				a.gitlabRequestedReview(conn, iid, userID, store.PRScan{Provider: "gitlab", ConnectionID: conn.ID, OrgID: conn.OrgID,
+					Repo: conn.Repo, Number: iid, Trigger: triggerCommand, RequestedBy: by})
+			}()
+			result = "review requested"
+			break
+		}
 		cmd, ok := scm.ParseCommand(oa.Note)
 		if oa.NoteableType != "MergeRequest" || !ok || oa.DiscussionID == "" || strconv.FormatInt(p.User.ID, 10) == conn.BotID {
 			break
@@ -382,6 +455,31 @@ func (a *API) gitlabWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("gitlab webhook %s %s -> %s", conn.Repo, p.ObjectKind, result)
 	writeJSON(w, http.StatusAccepted, map[string]string{"result": result})
+}
+
+// gitlabRequestedReview reviews a merge request someone asked for, after
+// checking they have Developer access. It fills in the MR's current details.
+func (a *API) gitlabRequestedReview(conn *store.SCMConnection, iid int, userID int64, s store.PRScan) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	c, err := a.gitlabClient(conn)
+	if err != nil {
+		return
+	}
+	if lvl, _ := c.AccessLevel(ctx, conn.RepoID, userID); lvl < 30 { // Developer
+		_ = c.CreateNote(ctx, conn.RepoID, iid, reviewDeniedMsg)
+		return
+	}
+	mr, err := c.GetMR(ctx, conn.RepoID, iid)
+	if err != nil || mr.State != "opened" {
+		return
+	}
+	s.HeadSHA, s.Title, s.URL, s.Author = mr.SHA, mr.Title, mr.WebURL, mr.Author.Username
+	prov, err := a.newGitLabProvider(conn, iid, mr.SHA)
+	if err != nil {
+		return
+	}
+	a.runReview(prov, a.newPRScan(s))
 }
 
 func (a *API) gitlabCommand(conn *store.SCMConnection, iid int, discussionID string, userID int64, by, link string, cmd scm.Command) {
@@ -551,6 +649,7 @@ func (a *API) bitbucketWebhook(w http.ResponseWriter, r *http.Request) {
 					Href string `json:"href"`
 				} `json:"html"`
 			} `json:"links"`
+			Reviewers []bitbucket.Account `json:"reviewers"`
 		} `json:"pullrequest"`
 		Comment bitbucket.Comment `json:"comment"`
 	}
@@ -568,8 +667,25 @@ func (a *API) bitbucketWebhook(w http.ResponseWriter, r *http.Request) {
 		if pr.State != "" && pr.State != "OPEN" {
 			break
 		}
+		trigger := triggerAuto
+		if a.reviewMode(conn.OrgID) == reviewOnDemand {
+			botReviewer := false
+			for _, r := range pr.Reviewers {
+				botReviewer = botReviewer || (conn.BotID != "" && r.UUID == conn.BotID)
+			}
+			if !botReviewer {
+				result = "on-demand mode: add BugSentry as a reviewer or comment /bugsentry review"
+				break
+			}
+			// Bitbucket doesn't say what changed, so review each new commit once
+			if a.alreadyReviewed("bitbucket", conn.ID, conn.Repo, pr.ID, pr.Source.Commit.Hash) {
+				result = "already reviewed this commit"
+				break
+			}
+			trigger = triggerReviewer
+		}
 		scan := a.newPRScan(store.PRScan{Provider: "bitbucket", ConnectionID: conn.ID, OrgID: conn.OrgID, Repo: conn.Repo, Number: pr.ID,
-			Title: pr.Title, Author: pr.Author.DisplayName, URL: pr.Links.HTML.Href, HeadSHA: pr.Source.Commit.Hash})
+			Title: pr.Title, Author: pr.Author.DisplayName, URL: pr.Links.HTML.Href, HeadSHA: pr.Source.Commit.Hash, Trigger: trigger})
 		prov, err := a.newBitbucketProvider(conn, pr.ID, pr.Source.Commit.Hash, pr.Links.HTML.Href)
 		if err != nil {
 			a.finishPRScan(scan.ID, func(x *store.PRScan) { x.Status, x.Error = "failed", err.Error() })
@@ -579,6 +695,19 @@ func (a *API) bitbucketWebhook(w http.ResponseWriter, r *http.Request) {
 		a.startReview(prov, scan)
 		result = "scan started " + scan.ID
 	case "pullrequest:comment_created":
+		if scm.IsReviewRequest(p.Comment.Content.Raw) && p.Comment.Parent == nil && !isBot && (pr.State == "" || pr.State == "OPEN") {
+			by := p.Actor.DisplayName
+			s := store.PRScan{Provider: "bitbucket", ConnectionID: conn.ID, OrgID: conn.OrgID, Repo: conn.Repo, Number: pr.ID,
+				Title: pr.Title, Author: pr.Author.DisplayName, URL: pr.Links.HTML.Href, HeadSHA: pr.Source.Commit.Hash,
+				Trigger: triggerCommand, RequestedBy: by}
+			a.bg.Add(1)
+			go func() {
+				defer a.bg.Done()
+				a.bitbucketRequestedReview(conn, s)
+			}()
+			result = "review requested"
+			break
+		}
 		cmd, ok := scm.ParseCommand(p.Comment.Content.Raw)
 		if !ok || p.Comment.Parent == nil || isBot {
 			break
@@ -612,6 +741,23 @@ func (a *API) bitbucketWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("bitbucket webhook %s %s -> %s", conn.Repo, event, result)
 	writeJSON(w, http.StatusAccepted, map[string]string{"result": result})
+}
+
+// bitbucketRequestedReview reviews a pull request someone asked for with a
+// comment. Bitbucket doesn't report commenters' permissions, so like triage
+// commands this is accepted only on private repositories.
+func (a *API) bitbucketRequestedReview(conn *store.SCMConnection, s store.PRScan) {
+	prov, err := a.newBitbucketProvider(conn, s.Number, s.HeadSHA, s.URL)
+	if err != nil {
+		return
+	}
+	if !conn.Private {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = prov.c.PostComment(ctx, s.Number, "BugSentry only accepts review requests on private repositories, because Bitbucket doesn't tell us whether commenters can write to a public one.", "", 0, 0)
+		return
+	}
+	a.runReview(prov, a.newPRScan(s))
 }
 
 func (a *API) bitbucketCommand(conn *store.SCMConnection, prID int, parentID int64, by, link string, cmd scm.Command) {

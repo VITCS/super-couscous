@@ -427,6 +427,27 @@ db '.prScans | map({provider, repo, number, resolved, dismissed})'
 
 ---
 
+## 10e. On-demand reviews and private code hosts
+
+Use the sandbox (`./scripts/sandbox.sh`, see [sandbox.md](sandbox.md)) for the code-host side.
+
+| # | Steps | Expected |
+|---|---|---|
+| 10e.1 | Integrations → *When BugSentry reviews*, as a member | The two options are shown but disabled ("Owners and admins can change this") |
+| 10e.2 | As owner, pick **Only when asked** | Toast confirms; the card marks it *current*; it's still set after a reload |
+| 10e.3 | Sandbox GitHub → **Open pull request** | No new check. Webhooks log: `on-demand mode: comment /bugsentry review …` |
+| 10e.4 | **Comment /bugsentry review (outsider)** | Conversation shows BugSentry's refusal; no check |
+| 10e.5 | **Comment /bugsentry review (maintainer)** | BugSentry reacts :eyes:, then a failing check and review comments |
+| 10e.6 | **Re-run the BugSentry check** | A second check run |
+| 10e.7 | Sandbox GitLab → **Add bugsentry-bot as reviewer (Guest)**, then **(Developer)** | Guest: refusal note, no status. Developer: running → failed statuses and discussions |
+| 10e.8 | **Push a fix** while it's a reviewer | A new review of the new commit; editing without a new commit doesn't re-review |
+| 10e.9 | Integrations → Recent pull request scans | Rows say *asked with /bugsentry review by …*, *re-run by …*, *requested as reviewer by …* |
+| 10e.10 | Switch back to **Every pull request**; open a PR | Reviewed automatically again |
+| 10e.11 | On a server without `BUGSENTRY_ALLOW_PRIVATE_SCM`, connect GitLab with `https://10.0.0.5` | 400 that names `BUGSENTRY_TRUSTED_SCM_HOSTS` |
+| 10e.12 | Restart with `BUGSENTRY_TRUSTED_SCM_HOSTS=10.0.0.0/8` | Startup log lists the trusted network; Connect form shows "allowed for: 10.0.0.0/8" |
+
+---
+
 ## 11. CLI and CI (Alice on Team)
 
 ```bash

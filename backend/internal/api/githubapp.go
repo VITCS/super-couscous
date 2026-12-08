@@ -258,6 +258,14 @@ type ghPayload struct {
 			Body string `json:"body"`
 		} `json:"comments"`
 	} `json:"thread"`
+	Issue struct {
+		Number      int `json:"number"`
+		PullRequest *struct {
+			URL string `json:"url"`
+		} `json:"pull_request"`
+	} `json:"issue"`
+	CheckRun    ghCheck `json:"check_run"`
+	CheckSuite  ghCheck `json:"check_suite"`
 	PullRequest struct {
 		Number  int    `json:"number"`
 		Title   string `json:"title"`
@@ -270,6 +278,24 @@ type ghPayload struct {
 			SHA string `json:"sha"`
 		} `json:"head"`
 	} `json:"pull_request"`
+}
+
+type ghCheck struct {
+	HeadSHA string `json:"head_sha"`
+	App     struct {
+		ID int64 `json:"id"`
+	} `json:"app"`
+	PullRequests []struct {
+		Number int `json:"number"`
+	} `json:"pull_requests"`
+}
+
+func (c ghCheck) numbers() []int {
+	var out []int
+	for _, p := range c.PullRequests {
+		out = append(out, p.Number)
+	}
+	return out
 }
 
 // POST /api/webhooks/github
@@ -372,9 +398,12 @@ func (a *API) handleGitHubEvent(event string, p ghPayload) string {
 		if orgID == "" {
 			return "installation not linked to a BugSentry team"
 		}
+		if a.reviewMode(orgID) == reviewOnDemand {
+			return "on-demand mode: comment /bugsentry review to request a review"
+		}
 		scan := a.newPRScan(store.PRScan{Provider: "github", OrgID: orgID, InstallationID: p.Installation.ID, Repo: p.Repository.FullName,
 			Number: p.PullRequest.Number, Title: p.PullRequest.Title, Author: p.PullRequest.User.Login, URL: p.PullRequest.HTMLURL,
-			HeadSHA: p.PullRequest.Head.SHA})
+			HeadSHA: p.PullRequest.Head.SHA, Trigger: triggerAuto})
 		prov, err := a.githubProvider(p.Installation.ID, p.Repository.FullName, p.PullRequest.Number, p.PullRequest.Head.SHA)
 		if err != nil {
 			a.finishPRScan(scan.ID, func(x *store.PRScan) { x.Status, x.Error = "failed", err.Error() })
@@ -382,6 +411,19 @@ func (a *API) handleGitHubEvent(event string, p ghPayload) string {
 		}
 		a.startReview(prov, scan)
 		return "scan started " + scan.ID
+
+	case "issue_comment":
+		// "/bugsentry review" on the pull request's conversation
+		if !scm.IsReviewRequest(p.Comment.Body) {
+			return "no command"
+		}
+		return a.githubReviewCommand(p)
+
+	case "check_run":
+		return a.githubRerun(p, p.CheckRun.numbers(), p.CheckRun.App.ID)
+
+	case "check_suite":
+		return a.githubRerun(p, p.CheckSuite.numbers(), p.CheckSuite.App.ID)
 
 	case "pull_request_review_comment":
 		// "/bugsentry ignore …" replies to a BugSentry comment

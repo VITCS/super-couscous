@@ -140,13 +140,14 @@ func (c *Client) DeleteHook(ctx context.Context, project, hookID string) error {
 
 // MR is a merge request.
 type MR struct {
-	IID      int    `json:"iid"`
-	Title    string `json:"title"`
-	WebURL   string `json:"web_url"`
-	SHA      string `json:"sha"`
-	State    string `json:"state"`
-	Author   User   `json:"author"`
-	DiffRefs struct {
+	IID       int    `json:"iid"`
+	Title     string `json:"title"`
+	WebURL    string `json:"web_url"`
+	SHA       string `json:"sha"`
+	State     string `json:"state"`
+	Author    User   `json:"author"`
+	Reviewers []User `json:"reviewers"`
+	DiffRefs  struct {
 		BaseSHA  string `json:"base_sha"`
 		HeadSHA  string `json:"head_sha"`
 		StartSHA string `json:"start_sha"`

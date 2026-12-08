@@ -31,7 +31,8 @@ can't silence findings on their own pull requests.
 1. In the GitLab project: **Settings → Access tokens → Add new token**.
    - Role **Developer**, scope **api**, with an expiry.
    - The token's bot user is who BugSentry comments as.
-   - Self-managed GitLab works too (`https://gitlab.example.com`).
+   - Self-managed GitLab works too (`https://gitlab.example.com`). On a private network, the BugSentry
+     administrator must trust it first, see [private-git-hosts.md](private-git-hosts.md).
 2. In BugSentry: **Integrations → GitLab → Connect a project**. Enter the GitLab URL, the project path
    (`group/project`) and the token.
 3. Webhook:
@@ -65,9 +66,15 @@ Tokens and webhook secrets are stored **encrypted** (AES-256-GCM, with a key der
 `BUGSENTRY_SECRET` / `backend/data/secret.key`). Rotating that secret means reconnecting.
 
 User-supplied GitLab URLs must be `https://` and can't resolve to loopback, private, link-local or cloud
-metadata addresses. This protects the server from being used to reach internal systems.
-For local testing against a GitLab on your own network, set `BUGSENTRY_ALLOW_PRIVATE_SCM=1`.
-**Never in production.**
+metadata addresses. This protects the server from being used to reach internal systems. For an internal
+GitLab, the administrator trusts it with `BUGSENTRY_TRUSTED_SCM_HOSTS` (and `BUGSENTRY_SCM_CA_FILE` for an
+internal certificate authority), see [private-git-hosts.md](private-git-hosts.md).
+For local testing only, `BUGSENTRY_ALLOW_PRIVATE_SCM=1` turns the check off. **Never in production.**
+
+## Reviews on request
+
+Teams can switch to *Only when asked*. Then add BugSentry's account as a reviewer, or comment
+`/bugsentry review`, to get a review. See [on-demand-review.md](on-demand-review.md).
 
 ## Local testing
 

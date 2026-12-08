@@ -146,10 +146,13 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func newSCMApp(t *testing.T, bitbucketAPI string) (*API, *httptest.Server, *store.Store, *client) {
+	return newSCMAppWith(t, SCMConfig{PublicAPIURL: "https://hooks.bugsentry.test", AllowPrivate: true, BitbucketAPI: bitbucketAPI})
+}
+
+func newSCMAppWith(t *testing.T, cfg SCMConfig) (*API, *httptest.Server, *store.Store, *client) {
 	st, _ := store.Open(t.TempDir())
 	mb := &mailbox{}
-	app := New(st, []byte("test-secret-test-secret-test-secret"), nil).WithMail(mb).WithAppURL("http://app.test").
-		WithSCM(SCMConfig{PublicAPIURL: "https://hooks.bugsentry.test", AllowPrivate: true, BitbucketAPI: bitbucketAPI})
+	app := New(st, []byte("test-secret-test-secret-test-secret"), nil).WithMail(mb).WithAppURL("http://app.test").WithSCM(cfg)
 	srv := httptest.NewServer(app.Handler())
 	owner := newClient(t, srv.URL)
 	owner.must(201, "POST", "/api/auth/signup", map[string]string{"email": "scm@bugsentry.test", "password": "password-123", "name": "Sam", "org": "Acme"})

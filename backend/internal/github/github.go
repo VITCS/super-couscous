@@ -247,6 +247,37 @@ func (c *Inst) Repos(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// Pull is a pull request's metadata.
+type Pull struct {
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	HTMLURL string `json:"html_url"`
+	State   string `json:"state"`
+	User    struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Head struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+}
+
+// GetPull fetches a pull request.
+func (c *Inst) GetPull(ctx context.Context, r Repo, number int) (Pull, error) {
+	var p Pull
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s/pulls/%d", r.path(), number), nil, &p)
+	return p, err
+}
+
+// CreateIssueComment posts a comment on a pull request's conversation.
+func (c *Inst) CreateIssueComment(ctx context.Context, r Repo, number int, body string) error {
+	return c.do(ctx, http.MethodPost, fmt.Sprintf("%s/issues/%d/comments", r.path(), number), map[string]string{"body": body}, nil)
+}
+
+// React adds a reaction (e.g. "eyes") to a conversation comment.
+func (c *Inst) React(ctx context.Context, r Repo, commentID int64, content string) error {
+	return c.do(ctx, http.MethodPost, fmt.Sprintf("%s/issues/comments/%d/reactions", r.path(), commentID), map[string]string{"content": content}, nil)
+}
+
 // PRFile is one changed file in a pull request.
 type PRFile struct {
 	Filename string `json:"filename"`

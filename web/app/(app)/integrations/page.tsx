@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
 import AppShell, { SeverityBadge, useToast } from "@/components/AppShell";
+import ReviewMode from "@/components/ReviewMode";
 import SCMConnections from "@/components/SCMConnections";
 import { api, timeAgo } from "@/lib/api";
 
 interface PRItem { ruleId: string; title: string; severity: string; path: string; line: number; mode: string; hasFix: boolean }
-interface PRScan { id: string; provider?: string; source?: string; ref?: string; resolved?: number; dismissed?: number; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
+interface PRScan { id: string; provider?: string; source?: string; ref?: string; trigger?: string; requestedBy?: string; resolved?: number; dismissed?: number; repo: string; number: number; title: string; author: string; url: string; headSha: string; status: string; conclusion?: string; filesScanned: number; comments: number; blocking: number; items: PRItem[]; error?: string; createdAt: string }
 interface Install { id: number; account: string; repos: string[]; linkedBy: string; linkedAt: string }
 interface Status { configured: boolean; appSlug: string; installations: Install[]; prScans: PRScan[]; canManage: boolean }
 
@@ -59,6 +60,14 @@ function prLabel(p: PRScan) {
   return p.url ? <a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{label}</a> : <b>{label}</b>;
 }
 
+const TRIGGER: Record<string, string> = { command: "asked with /bugsentry review", rerun: "re-run", reviewer: "requested as reviewer" };
+
+function triggerNote(p: PRScan) {
+  const how = p.trigger ? TRIGGER[p.trigger] : undefined;
+  if (!how) return null;
+  return <> · <span title="On-demand review">{how}{p.requestedBy ? ` by ${p.requestedBy}` : ""}</span></>;
+}
+
 function conclusionChip(s: PRScan) {
   if (s.status === "running") return <span className="chip chip--brand">running</span>;
   if (s.status === "failed") return <span className="chip chip--bad" title={s.error}>error</span>;
@@ -103,6 +112,8 @@ export default function IntegrationsPage() {
   return (
     <AppShell title="Integrations" subtitle="Review every pull request automatically, where your team already works">
       {err && <div className="err">{err}</div>}
+      <ReviewMode onToast={toast.show} />
+
       <div className="card">
         <div className="card__head">
           <div className="row" style={{ gap: 10 }}>
@@ -149,7 +160,7 @@ export default function IntegrationsPage() {
               {s.prScans.map((p) => (
                 <Fragment key={p.id}>
                   <tr className="clickable" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                    <td><div className="t-title"><span className="chip">{p.provider === "api" ? `API${p.source ? " · " + p.source : ""}` : ({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> {prLabel(p)} {p.title}</div><div className="t-sub">{[p.author, p.ref, p.headSha.slice(0, 7)].filter(Boolean).join(" · ")}</div></td>
+                    <td><div className="t-title"><span className="chip">{p.provider === "api" ? `API${p.source ? " · " + p.source : ""}` : ({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> {prLabel(p)} {p.title}</div><div className="t-sub">{[p.author, p.ref, p.headSha.slice(0, 7)].filter(Boolean).join(" · ")}{triggerNote(p)}</div></td>
                     <td>{conclusionChip(p)}</td>
                     <td className="row">{p.items.length} {p.blocking > 0 && <span className="chip chip--bad">{p.blocking} blocking</span>} {p.comments > 0 && <span className="chip">{p.comments} comments</span>} {(p.resolved ?? 0) > 0 && <span className="chip chip--ok">{p.resolved} auto-resolved</span>} {(p.dismissed ?? 0) > 0 && <span className="chip chip--warn">{p.dismissed} dismissed</span>}</td>
                     <td>{p.filesScanned}</td>

@@ -19,6 +19,10 @@
 // GitLab / Bitbucket merge-request reviews (connected per team in the app):
 //
 //	BUGSENTRY_PUBLIC_API_URL     public URL of this API, so BugSentry can create webhooks automatically
+//	BUGSENTRY_TRUSTED_SCM_HOSTS  internal code hosts BugSentry may reach on private networks:
+//	                             host names, ".corp.example" (all subdomains), IPs or CIDRs, comma-separated
+//	BUGSENTRY_SCM_CA_FILE        PEM bundle of internal certificate authorities (GitLab, GitHub Enterprise)
+//	BUGSENTRY_TRUSTED_SCM_ALLOW_HTTP  "1" permits http:// for trusted hosts (default: https only)
 //	BUGSENTRY_ALLOW_PRIVATE_SCM  "1" allows http:// and private-network GitLab hosts (local dev only)
 //
 // Dodo Payments (optional; without DODO_API_KEY billing runs in manual mode):
@@ -32,6 +36,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"log"
@@ -46,6 +51,7 @@ import (
 	"github.com/VITCS/super-couscous/backend/internal/dodo"
 	"github.com/VITCS/super-couscous/backend/internal/github"
 	"github.com/VITCS/super-couscous/backend/internal/mail"
+	"github.com/VITCS/super-couscous/backend/internal/scm"
 	"github.com/VITCS/super-couscous/backend/internal/store"
 	"github.com/VITCS/super-couscous/backend/internal/webui"
 )
@@ -108,6 +114,25 @@ func main() {
 	}
 	app.WithMail(mc)
 	scmCfg := api.SCMConfig{PublicAPIURL: os.Getenv("BUGSENTRY_PUBLIC_API_URL"), AllowPrivate: os.Getenv("BUGSENTRY_ALLOW_PRIVATE_SCM") == "1"}
+	if spec := os.Getenv("BUGSENTRY_TRUSTED_SCM_HOSTS"); spec != "" {
+		hosts, nets, err := scm.ParseTrusted(spec)
+		if err != nil {
+			log.Fatalf("BUGSENTRY_TRUSTED_SCM_HOSTS: %v", err)
+		}
+		scmCfg.Net.Hosts, scmCfg.Net.Nets = hosts, nets
+		scmCfg.Net.AllowHTTP = os.Getenv("BUGSENTRY_TRUSTED_SCM_ALLOW_HTTP") == "1"
+		log.Printf("code hosts: trusting %s on private networks", strings.Join(scmCfg.Net.Describe(), ", "))
+	}
+	if f := os.Getenv("BUGSENTRY_SCM_CA_FILE"); f != "" {
+		pemData, err := os.ReadFile(f)
+		if err != nil {
+			log.Fatalf("BUGSENTRY_SCM_CA_FILE: %v", err)
+		}
+		if scmCfg.Net.RootCAs, err = scm.LoadCAs(pemData); err != nil {
+			log.Fatalf("BUGSENTRY_SCM_CA_FILE: %v", err)
+		}
+		log.Printf("code hosts: using extra certificate authorities from %s", f)
+	}
 	if scmCfg.AllowPrivate {
 		scmCfg.BitbucketAPI = os.Getenv("BITBUCKET_API_URL") // test/mock servers only
 		log.Print("warning: BUGSENTRY_ALLOW_PRIVATE_SCM=1 — connections may reach private networks; never use in production")
@@ -131,8 +156,14 @@ func main() {
 		if os.Getenv("GITHUB_WEBHOOK_SECRET") == "" || os.Getenv("GITHUB_APP_SLUG") == "" {
 			log.Fatal("GITHUB_APP_ID is set: also set GITHUB_WEBHOOK_SECRET and GITHUB_APP_SLUG")
 		}
+		ghApp := github.NewApp(appID, key, os.Getenv("GITHUB_API_URL"))
+		if scmCfg.Net.RootCAs != nil { // GitHub Enterprise Server with an internal CA
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.TLSClientConfig = &tls.Config{RootCAs: scmCfg.Net.RootCAs, MinVersion: tls.VersionTLS12}
+			ghApp.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: tr}
+		}
 		app.WithGitHub(api.GitHubConfig{
-			App:           github.NewApp(appID, key, os.Getenv("GITHUB_API_URL")),
+			App:           ghApp,
 			WebhookSecret: os.Getenv("GITHUB_WEBHOOK_SECRET"),
 			AppSlug:       os.Getenv("GITHUB_APP_SLUG"),
 			WebURL:        os.Getenv("GITHUB_WEB_URL"),

@@ -6,6 +6,8 @@ package scm
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -14,7 +16,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -100,6 +101,12 @@ func ParseCommand(body string) (Command, bool) {
 	return Command{Action: strings.ToLower(m[1]), Reason: strings.TrimSpace(m[2])}, true
 }
 
+var reviewRe = regexp.MustCompile(`(?im)^\s*/bugsentry\s+review\b`)
+
+// IsReviewRequest reports whether a comment asks for a BugSentry review
+// ("/bugsentry review" on a line of its own).
+func IsReviewRequest(body string) bool { return reviewRe.MatchString(body) }
+
 // ---------------- diffs ----------------
 
 // AddedLines returns new-file line numbers added by a unified-diff patch.
@@ -183,37 +190,164 @@ func isPrivate(ip net.IP) bool {
 		ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.ParseIP("169.254.169.254"))
 }
 
-// SafeClient returns an HTTP client for user-supplied server URLs. Unless
-// allowPrivate is set (local development and tests), it refuses connections
-// to loopback, private, link-local and metadata addresses, even after DNS
-// resolution or redirects.
-func SafeClient(allowPrivate bool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	if !allowPrivate {
-		d.Control = func(network, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
+// NetPolicy decides which servers BugSentry may connect to for user-supplied
+// code-host URLs. By default only public addresses are allowed, so a team
+// can't point BugSentry at internal services (SSRF). An administrator can
+// trust specific internal code hosts by name or network.
+type NetPolicy struct {
+	AllowAll  bool           // local development and tests only: any host, http allowed
+	Hosts     []string       // trusted host names; ".corp.example" trusts every subdomain
+	Nets      []*net.IPNet   // trusted private networks, e.g. 10.20.0.0/16
+	AllowHTTP bool           // permit http:// for trusted hosts (default: https only)
+	RootCAs   *x509.CertPool // extra certificate authorities (nil: system roots)
+}
+
+// ParseTrusted reads a comma-separated list of host names, ".suffix"
+// patterns, IP addresses and CIDR networks.
+func ParseTrusted(spec string) (hosts []string, nets []*net.IPNet, err error) {
+	for _, item := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		item = strings.ToLower(strings.TrimSpace(item))
+		item = strings.TrimPrefix(item, "*")
+		switch {
+		case item == "":
+		case strings.Contains(item, "/"):
+			_, n, perr := net.ParseCIDR(item)
+			if perr != nil {
+				return nil, nil, fmt.Errorf("trusted host %q: %v", item, perr)
 			}
-			if ip := net.ParseIP(host); ip == nil || isPrivate(ip) {
-				return ErrPrivateAddress
+			nets = append(nets, n)
+		case net.ParseIP(item) != nil:
+			ip := net.ParseIP(item)
+			bits := 32
+			if ip.To4() == nil {
+				bits = 128
 			}
-			return nil
+			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+		default:
+			if strings.ContainsAny(item, ":@?#") {
+				return nil, nil, fmt.Errorf("trusted host %q: give a host name, not a URL", item)
+			}
+			hosts = append(hosts, item)
 		}
 	}
+	return hosts, nets, nil
+}
+
+// LoadCAs reads a PEM bundle and adds it to the system roots.
+func LoadCAs(pemData []byte) (*x509.CertPool, error) {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pemData) {
+		return nil, errors.New("no certificates found in the CA file")
+	}
+	return pool, nil
+}
+
+// HostTrusted reports whether a host name was trusted by name.
+func (p NetPolicy) HostTrusted(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, h := range p.Hosts {
+		if strings.HasPrefix(h, ".") {
+			if strings.HasSuffix(host, h) {
+				return true
+			}
+		} else if host == h {
+			return true
+		}
+	}
+	return false
+}
+
+func (p NetPolicy) ipAllowed(ip net.IP, trustedName bool) bool {
+	if p.AllowAll {
+		return true
+	}
+	if ip.Equal(net.ParseIP("169.254.169.254")) || ip.IsUnspecified() || ip.IsMulticast() {
+		return false // cloud metadata and nonsense addresses are never reachable
+	}
+	if !isPrivate(ip) || trustedName {
+		return true
+	}
+	for _, n := range p.Nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// Describe lists the trusted hosts and networks for display.
+func (p NetPolicy) Describe() []string {
+	out := append([]string{}, p.Hosts...)
+	for _, n := range p.Nets {
+		out = append(out, n.String())
+	}
+	return out
+}
+
+// Client returns an HTTP client that enforces the policy on every connection,
+// including after DNS resolution and redirects. It dials the checked IP
+// itself, so DNS can't change between the check and the connection.
+func (p NetPolicy) Client() *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = d.DialContext
 	tr.Proxy = nil
+	if p.RootCAs != nil {
+		tr.TLSClientConfig = &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12}
+	}
+	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		trusted := p.HostTrusted(host)
+		var ips []net.IP
+		if ip := net.ParseIP(host); ip != nil {
+			ips = []net.IP{ip}
+		} else {
+			addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			for _, a := range addrs {
+				ips = append(ips, a.IP)
+			}
+		}
+		var lastErr error = ErrPrivateAddress
+		for _, ip := range ips {
+			if !p.ipAllowed(ip, trusted) {
+				continue
+			}
+			c, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if err == nil {
+				return c, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
 	return &http.Client{Timeout: 30 * time.Second, Transport: tr}
 }
 
+// SafeClient is NetPolicy{AllowAll: allowPrivate}.Client().
+func SafeClient(allowPrivate bool) *http.Client { return NetPolicy{AllowAll: allowPrivate}.Client() }
+
 // ValidateBaseURL checks a user-supplied server URL.
 func ValidateBaseURL(raw string, allowInsecure bool) (string, error) {
+	return NetPolicy{AllowAll: allowInsecure}.ValidateBaseURL(raw)
+}
+
+// ValidateBaseURL checks a user-supplied server URL: https (or http for a
+// trusted host when AllowHTTP is set), with no credentials, query or fragment.
+func (p NetPolicy) ValidateBaseURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return "", fmt.Errorf("enter a full URL like https://gitlab.example.com")
 	}
-	if u.Scheme != "https" && !(allowInsecure && u.Scheme == "http") {
+	httpOK := p.AllowAll || (p.AllowHTTP && p.HostTrusted(u.Hostname()))
+	if u.Scheme != "https" && !(httpOK && u.Scheme == "http") {
 		return "", fmt.Errorf("the server URL must use https")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {

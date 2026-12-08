@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, timeAgo } from "@/lib/api";
 
 interface Conn { id: string; provider: "gitlab" | "bitbucket"; repo: string; webUrl: string; baseUrl: string; botName: string; private: boolean; hookManaged: boolean; webhookUrl: string; createdBy: string; createdAt: string; lastEventAt?: string }
-interface ListResp { connections: Conn[]; autoWebhooks: boolean; canManage: boolean }
+interface ListResp { connections: Conn[]; autoWebhooks: boolean; canManage: boolean; trustedHosts?: string[]; httpAllowed?: boolean }
 interface Created { id: string; repo: string; hookManaged: boolean; webhookUrl: string; webhookSecret?: string; hookError?: string }
 
 const INFO = {
@@ -71,6 +71,13 @@ export default function SCMConnections({ provider, onToast }: { provider: "gitla
         {open && (
           <form onSubmit={connect} style={{ display: "grid", gap: 10, maxWidth: 560 }}>
             {provider === "gitlab" && <label className="field">GitLab URL <small>Leave as is for gitlab.com</small><input className="input" name="baseUrl" defaultValue="https://gitlab.com" /></label>}
+            {provider === "gitlab" && (
+              <p className="muted" style={{ margin: 0 }}>
+                {data?.trustedHosts?.length
+                  ? <>Self-hosted GitLab on your internal network is allowed for: <span className="mono">{data.trustedHosts.join(", ")}</span>{data.httpAllowed ? " (http allowed)" : ""}.</>
+                  : <>Self-hosted GitLab on an internal network needs your BugSentry administrator to trust it first (<code>BUGSENTRY_TRUSTED_SCM_HOSTS</code>).</>}
+              </p>
+            )}
             <label className="field">{info.repoLabel}<input className="input mono" name="repo" placeholder={info.repoHint} required /></label>
             <label className="field">Access token <small>{info.tokenHint}. Stored encrypted.</small><input className="input mono" name="token" type="password" autoComplete="off" required /></label>
             <button className="btn btn--primary" disabled={busy} style={{ justifySelf: "start" }}>{busy ? "Checking…" : "Connect"}</button>

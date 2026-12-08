@@ -23,18 +23,20 @@ import (
 
 // fakeGitHub mimics the GitHub REST endpoints the integration uses.
 type fakeGitHub struct {
-	t        *testing.T
-	pub      *rsa.PublicKey
-	mu       sync.Mutex
-	files    []map[string]any
-	contents map[string]string
-	checks   []map[string]any // PATCH bodies
-	created  []map[string]any // POST check-runs bodies
-	reviews  []map[string]any
-	comments []map[string]any
-	threads  []*fakeThread
-	replies  []map[string]any
-	perms    map[string]string
+	t             *testing.T
+	pub           *rsa.PublicKey
+	mu            sync.Mutex
+	files         []map[string]any
+	contents      map[string]string
+	checks        []map[string]any // PATCH bodies
+	created       []map[string]any // POST check-runs bodies
+	reviews       []map[string]any
+	comments      []map[string]any
+	threads       []*fakeThread
+	replies       []map[string]any
+	perms         map[string]string
+	issueComments []string
+	reactions     []string
 }
 
 type fakeThread struct {
@@ -90,6 +92,15 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		j(map[string]string{"message": "Bad credentials"})
 	case p == "/installation/repositories":
 		j(map[string]any{"repositories": []map[string]any{{"full_name": "acme/shop"}}})
+	case r.Method == "GET" && p == "/repos/acme/shop/pulls/7":
+		j(map[string]any{"number": 7, "title": "Add loader", "html_url": "https://github.com/acme/shop/pull/7", "state": "open",
+			"user": map[string]any{"login": "dev1"}, "head": map[string]any{"sha": "abc123"}})
+	case r.Method == "POST" && p == "/repos/acme/shop/issues/7/comments":
+		f.issueComments = append(f.issueComments, body["body"].(string))
+		j(map[string]any{"id": 1})
+	case r.Method == "POST" && strings.HasPrefix(p, "/repos/acme/shop/issues/comments/") && strings.HasSuffix(p, "/reactions"):
+		f.reactions = append(f.reactions, body["content"].(string))
+		j(map[string]any{"id": 1})
 	case p == "/repos/acme/shop/pulls/7/files":
 		j(f.files)
 	case strings.HasPrefix(p, "/repos/acme/shop/contents/"):

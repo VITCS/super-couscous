@@ -23,6 +23,8 @@ type GitLab struct {
 	notes    []string
 	calls    []string
 	lastSHA  string
+	// on-demand review
+	botReviewer bool
 }
 
 type glHook struct{ URL, Token string }
@@ -187,7 +189,13 @@ func (g *GitLab) send(kind string, payload map[string]any) {
 }
 
 func (g *GitLab) mrEvent(action, oldrev string) map[string]any {
-	return map[string]any{"object_kind": "merge_request", "user": glDev, "object_attributes": map[string]any{
+	g.mu.Lock()
+	reviewers := []any{}
+	if g.botReviewer {
+		reviewers = append(reviewers, glBot)
+	}
+	g.mu.Unlock()
+	return map[string]any{"object_kind": "merge_request", "user": glDev, "reviewers": reviewers, "object_attributes": map[string]any{
 		"iid": 3, "action": action, "state": "opened", "title": "Add data loader and reporting", "url": g.s.cfg.base() + "/gitlab#mr",
 		"oldrev": oldrev, "last_commit": map[string]any{"id": g.repo.SHA()}}}
 }
@@ -206,6 +214,14 @@ func (g *GitLab) dashboard(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(b, `<div class="card" id="mr"><h2>Merge request !3 · head <code>%s</code></h2><div class="row">`, g.repo.SHA()[:7])
 		for _, a := range [][2]string{{"open", "Open merge request"}, {"fix", "Push a fix"}, {"reset", "Reset to vulnerable code"}} {
 			fmt.Fprintf(b, `<form method="post" action="/gitlab-action"><button class="btn%s" name="do" value="%s">%s</button></form>`, map[bool]string{true: "", false: " s"}[a[0] == "open"], a[0], a[1])
+		}
+		reviewerNote := "not a reviewer"
+		if g.botReviewer {
+			reviewerNote = "a reviewer"
+		}
+		fmt.Fprintf(b, `</div><p class="muted" style="margin:10px 0 4px">On-demand review · bugsentry-bot is %s:</p><div class="row">`, reviewerNote)
+		for _, a := range [][2]string{{"reviewer-developer", "Add bugsentry-bot as reviewer (Developer)"}, {"reviewer-guest", "Add bugsentry-bot as reviewer (Guest)"}, {"unreviewer", "Remove bugsentry-bot as reviewer"}, {"review-developer", "Comment /bugsentry review (Developer)"}, {"review-guest", "Comment /bugsentry review (Guest)"}} {
+			fmt.Fprintf(b, `<form method="post" action="/gitlab-action"><button class="btn s" name="do" value="%s">%s</button></form>`, a[0], a[1])
 		}
 		b.WriteString(`</div><h2 style="margin-top:14px">Commit statuses</h2><pre>` + esc(strings.Join(g.statuses, "\n")) + `</pre>`)
 		b.WriteString(`<h2>Discussions</h2><table><tr><th>Where</th><th>Thread</th><th>State</th><th>Act as…</th></tr>`)
@@ -247,6 +263,30 @@ func (g *GitLab) action(w http.ResponseWriter, r *http.Request) {
 		old := g.repo.SHA()
 		g.repo.Reset()
 		g.send("Merge Request Hook", g.mrEvent("update", old))
+	case "reviewer-developer", "reviewer-guest", "unreviewer":
+		g.mu.Lock()
+		was := g.botReviewer
+		g.botReviewer = do != "unreviewer"
+		g.mu.Unlock()
+		prev, cur := []any{}, []any{}
+		if was {
+			prev = append(prev, glBot)
+		}
+		if do != "unreviewer" {
+			cur = append(cur, glBot)
+		}
+		ev := g.mrEvent("update", "")
+		ev["user"] = map[string]glUser{"reviewer-developer": glDev, "reviewer-guest": glGuest, "unreviewer": glDev}[do]
+		ev["changes"] = map[string]any{"reviewers": map[string]any{"previous": prev, "current": cur}}
+		g.send("Merge Request Hook", ev)
+	case "review-developer", "review-guest":
+		user := map[string]glUser{"review-developer": glDev, "review-guest": glGuest}[do]
+		g.mu.Lock()
+		g.notes = append(g.notes, user.Username+": /bugsentry review")
+		g.mu.Unlock()
+		g.send("Note Hook", map[string]any{"object_kind": "note", "user": user, "merge_request": map[string]any{"iid": 3},
+			"object_attributes": map[string]any{"note": "/bugsentry review", "noteable_type": "MergeRequest", "discussion_id": "top" + randHex(3),
+				"url": g.s.cfg.base() + "/gitlab#mr"}})
 	default:
 		verb, who, _ := strings.Cut(do, "-")
 		user := map[string]glUser{"developer": glDev, "guest": glGuest}[who]

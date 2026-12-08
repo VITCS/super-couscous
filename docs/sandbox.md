@@ -60,8 +60,14 @@ The sandbox repository `acme/shop` adds files with real bugs:
    - Try resolving and `/bugsentry ignore` as maintainer and as outsider.
 6. **GitLab / Bitbucket:** Integrations → connect with the sandbox URL and token (shown on the sandbox overview).
    Open the MR/PR and repeat the actions as Developer/Guest or Alice.
-7. **Triage:** Settings → *Dismissed in code review* lists every dismissal; **Reopen** brings a finding back.
-8. **Admin:** /admin shows MRR, invoices synced from Dodo, usage per source (`github_pr`, `gitlab_pr`,
+7. **On-demand reviews:** Integrations → *When BugSentry reviews* → **Only when asked**.
+   - Sandbox GitHub: **Open pull request** (no check), then **Comment /bugsentry review** as outsider (refused) and
+     as maintainer (👀, then a check), then **Re-run the BugSentry check**.
+   - Sandbox GitLab: **Open merge request** (nothing), then **Add bugsentry-bot as reviewer** as Guest (refused) and
+     as Developer (reviewed). **Push a fix** while it's a reviewer re-reviews, and **Comment /bugsentry review** always does.
+   - The scan history shows *asked with /bugsentry review by …*, *re-run by …*, *requested as reviewer by …*.
+8. **Triage:** Settings → *Dismissed in code review* lists every dismissal; **Reopen** brings a finding back.
+9. **Admin:** /admin shows MRR, invoices synced from Dodo, usage per source (`github_pr`, `gitlab_pr`,
    `bitbucket_pr`), members and leads.
 
 What the last full run found and verified: [sandbox-e2e-report.md](sandbox-e2e-report.md).

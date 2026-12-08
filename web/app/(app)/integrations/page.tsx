@@ -26,15 +26,15 @@ jobs:
       BUGSENTRY_TOKEN: \${{ secrets.BUGSENTRY_TOKEN }}
       BUGSENTRY_URL: \${{ vars.BUGSENTRY_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # the diff needs the base branch
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version: "1.24" }
       - run: go install github.com/VITCS/super-couscous/backend/cmd/bugsentry@main
       - name: Check the pull request's changes
         if: github.event_name == 'pull_request'
         run: bugsentry diff --format sarif --output bugsentry.sarif
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         if: always() && github.event_name == 'pull_request'
         with: { sarif_file: bugsentry.sarif }
       - name: Full scan of main

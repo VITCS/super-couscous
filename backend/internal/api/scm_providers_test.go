@@ -441,7 +441,7 @@ func TestBitbucketPullRequestReview(t *testing.T) {
 	send("pullrequest:comment_created", map[string]any{"pullrequest": prPayload, "actor": map[string]any{"uuid": "{alice}", "display_name": "Alice"},
 		"comment": map[string]any{"id": 777, "content": map[string]any{"raw": "/bugsentry ignore fixture"}, "parent": map[string]any{"id": pkg.ID}}}, "")
 	last := fb.comments[len(fb.comments)-1]
-	if !strings.Contains(last.Content["raw"].(string), "Ignored in BugSentry") || last.Parent == nil || pkg.Resolution == nil {
+	if !strings.Contains(last.Content["raw"].(string), "Marked as **false positive**") || last.Parent == nil || pkg.Resolution == nil {
 		t.Fatalf("command reply: %+v resolved=%v", last, pkg.Resolution)
 	}
 

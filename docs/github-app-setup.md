@@ -117,8 +117,9 @@ workflow and run `go build ./backend/cmd/bugsentry`.
 
 - **Fixed:** when a later push removes the issue, BugSentry replies "✓ Fixed in abc1234" and resolves the thread.
   If the issue was triaged in BugSentry instead, the reply says so.
-- **Dismissed:** resolving a BugSentry thread, or replying `/bugsentry ignore <reason>`, dismisses the finding in
-  BugSentry, including project scans and future PRs. `/bugsentry ignore-file` saves a team memory for that rule
+- **Dismissed:** resolving a BugSentry thread, or replying `/bugsentry false-positive <reason>`,
+  `/bugsentry by-design <reason>` or `/bugsentry accepted-risk 90d <reason>`, dismisses the finding in
+  BugSentry with that label ([dismissal-labels.md](dismissal-labels.md)), including project scans and future PRs. `/bugsentry ignore-file` saves a team memory for that rule
   and file. Unresolving or `/bugsentry reopen` undoes it. Only people with **write** access count.
   Dismissals are listed in **Settings → Dismissed in code review**. Details in
   [gitlab-bitbucket-setup.md](gitlab-bitbucket-setup.md#commands-reply-to-a-bugsentry-comment).

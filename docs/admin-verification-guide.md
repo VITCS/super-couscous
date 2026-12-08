@@ -448,6 +448,21 @@ Use the sandbox (`./scripts/sandbox.sh`, see [sandbox.md](sandbox.md)) for the c
 
 ---
 
+## 10f. Dismissal labels
+
+| # | Steps | Expected |
+|---|---|---|
+| 10f.1 | Open a finding → Triage | Choices *False positive / By design / Accepted risk*, with a one-line explanation of the selected one |
+| 10f.2 | Choose **Accepted risk** without a reason | **Dismiss as accepted risk** stays disabled; *Review again in* defaults to 90 days |
+| 10f.3 | Add a reason, pick 30 days, dismiss | Toast "Marked as accepted risk"; Findings → Dismissed shows "Accepted risk · review by <date in 30 days>" |
+| 10f.4 | Dismiss another finding **By design** with *Remember this decision* | Settings → Triage memories shows the label; matching findings in the next scan are auto-triaged *By design* |
+| 10f.5 | Findings → Dismissed → label filter | Counts per label; clicking one filters the list and adds `&resolution=…` to the URL |
+| 10f.6 | (Test data) set the accepted risk's `resolutionExpires` in the past in `backend/data/db.json`, restart, open Findings | The finding is back under Open with "Accepted risk expired on …" |
+| 10f.7 | In a PR thread: `/bugsentry accepted-risk` (no reason) | Reply asks for a reason; nothing is dismissed |
+| 10f.8 | `/bugsentry accepted-risk 6m vendor patch pending`, then `/bugsentry by-design …` on another thread | Replies confirm the label (and the review date); Settings → Dismissed in code review shows both labels |
+
+---
+
 ## 11. CLI and CI (Alice on Team)
 
 ```bash

@@ -66,6 +66,9 @@ func compileEnabled(db *store.DB, orgID string) []*engine.Compiled {
 }
 
 func memoryMatches(m *store.Memory, f engine.RawFinding) bool {
+	if expired(m.Expires, time.Now()) {
+		return false
+	}
 	if m.RuleID != "*" && m.RuleID != f.RuleID {
 		return false
 	}
@@ -97,6 +100,7 @@ func (a *API) runScan(orgID, projectID, trigger string) (*store.Scan, error) {
 		Stats: res.Stats, Counts: map[string]int{}, Dependencies: res.Dependencies, CreatedAt: now}
 
 	err = a.st.Write(func(db *store.DB) error {
+		reopenExpiredRisks(db, orgID, now)
 		var project *store.Project
 		for _, p := range db.Projects {
 			if p.ID == projectID && p.OrgID == orgID {
@@ -132,13 +136,11 @@ func (a *API) runScan(orgID, projectID, trigger string) (*store.Scan, error) {
 			nf := &store.Finding{RawFinding: raw, ID: store.NewID("fnd"), OrgID: orgID, ProjectID: projectID, ScanID: scan.ID,
 				Status: "open", Mode: mode, FirstSeen: now, LastSeen: now, SnippetStart: engine.SnippetStart(raw.Line)}
 			if sp := sup[raw.Fingerprint]; sp != nil {
-				nf.Status, nf.TriageReason, nf.TriagedBy = "ignored", suppressionReason(sp), sp.By+" ("+providerTitle[sp.Source]+")"
+				setResolution(nf, "ignored", sp.Resolution, sp.Expires, suppressionReason(sp), sp.By+" ("+providerTitle[sp.Source]+")")
 			}
 			for _, m := range db.Memories {
 				if nf.Status == "open" && m.OrgID == orgID && memoryMatches(m, raw) {
-					nf.Status = "provisionally_ignored"
-					nf.TriageReason = "Memory: " + m.Reason
-					nf.TriagedBy = "BugSentry memory"
+					setResolution(nf, "provisionally_ignored", m.Resolution, m.Expires, "Memory: "+m.Reason, "BugSentry memory")
 					m.Hits++
 					break
 				}

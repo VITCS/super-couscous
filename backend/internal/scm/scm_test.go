@@ -12,9 +12,18 @@ func TestMarkersAndCommands(t *testing.T) {
 		t.Fatal("marker round trip")
 	}
 	cases := map[string]Command{
-		"/bugsentry ignore input is validated upstream": {"ignore", "input is validated upstream"},
-		"Thanks!\n/BugSentry ignore-file test helper":   {"ignore-file", "test helper"},
-		"/bugsentry reopen":                             {"reopen", ""},
+		"/bugsentry ignore input is validated upstream":                {"ignore", "input is validated upstream", "false_positive", 0},
+		"/bugsentry fp scanner misreads the macro":                     {"ignore", "scanner misreads the macro", "false_positive", 0},
+		"/bugsentry false-positive":                                    {"ignore", "", "false_positive", 0},
+		"/bugsentry by-design admins may run shell commands here":      {"ignore", "admins may run shell commands here", "by_design", 0},
+		"/bugsentry accepted-risk internal only, WAF in front":         {"ignore", "internal only, WAF in front", "accepted_risk", 90},
+		"/bugsentry accepted-risk 30d: fix in INC-12":                  {"ignore", "fix in INC-12", "accepted_risk", 30},
+		"/bugsentry accepted-risk 6 months vendor patch pending":       {"ignore", "vendor patch pending", "accepted_risk", 180},
+		"/bugsentry accept-risk 1y legacy system":                      {"ignore", "legacy system", "accepted_risk", 365},
+		"/bugsentry accepted-risk no-review sandbox only":              {"ignore", "sandbox only", "accepted_risk", 0},
+		"/bugsentry accepted-risk 90 dollars of risk, approved by CFO": {"ignore", "90 dollars of risk, approved by CFO", "accepted_risk", 90},
+		"Thanks!\n/BugSentry ignore-file test helper":                  {"ignore-file", "test helper", "false_positive", 0},
+		"/bugsentry reopen":                                            {"reopen", "", "", 0},
 	}
 	for in, want := range cases {
 		got, ok := ParseCommand(in)

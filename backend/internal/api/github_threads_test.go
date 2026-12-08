@@ -137,7 +137,7 @@ func TestGitHubThreadLifecycle(t *testing.T) {
 	if out := comment("MEMBER", "maint", "/bugsentry ignore vendored test fixture", pkg.CommentID); out["result"] != "command ignore" {
 		t.Fatalf("member command: %v", out)
 	}
-	if !strings.Contains(fg.replies[len(fg.replies)-1]["body"].(string), "Ignored in BugSentry") {
+	if !strings.Contains(fg.replies[len(fg.replies)-1]["body"].(string), "Marked as **false positive**") {
 		t.Fatalf("ignore reply: %v", fg.replies[len(fg.replies)-1])
 	}
 	_, list = owner.must(200, "GET", "/api/suppressions", nil)

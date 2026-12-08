@@ -41,8 +41,9 @@ func suggestion(provider, content string, f engine.RawFinding) string {
 
 func suppressedMap(db *store.DB, orgID string) map[string]*store.Suppression {
 	out := map[string]*store.Suppression{}
+	now := time.Now()
 	for _, s := range db.Suppressions {
-		if s.OrgID == orgID {
+		if s.OrgID == orgID && !expired(s.Expires, now) {
 			out[s.Fingerprint] = s
 		}
 	}
@@ -73,7 +74,7 @@ func addSuppression(db *store.DB, s store.Suppression) bool {
 	db.Suppressions = append(db.Suppressions, &s)
 	for _, f := range db.Findings {
 		if f.OrgID == s.OrgID && f.Fingerprint == s.Fingerprint && f.Status == "open" {
-			f.Status, f.TriageReason, f.TriagedBy = "ignored", suppressionReason(&s), s.By+" ("+providerTitle[s.Source]+")"
+			setResolution(f, "ignored", s.Resolution, s.Expires, suppressionReason(&s), s.By+" ("+providerTitle[s.Source]+")")
 		}
 	}
 	return true
@@ -93,7 +94,7 @@ func removeSuppression(db *store.DB, orgID, fp string) bool {
 	db.Suppressions = kept
 	for _, f := range db.Findings {
 		if f.OrgID == orgID && f.Fingerprint == fp && f.Status == "ignored" && strings.HasPrefix(f.TriageReason, "Dismissed on ") {
-			f.Status, f.TriageReason = "open", "Reopened from a code review"
+			clearResolution(f, "open", "Reopened from a code review")
 		}
 	}
 	return removed
@@ -120,13 +121,25 @@ func (a *API) applyCommand(orgID, source, fp string, cmd scm.Command, by, link s
 	_ = a.st.Write(func(db *store.DB) error {
 		switch cmd.Action {
 		case "ignore":
-			if addSuppression(db, store.Suppression{OrgID: orgID, Fingerprint: fp, Reason: cmd.Reason, Source: source, By: by, Link: link}) {
-				reply = "✓ Ignored in BugSentry. Future scans won't report this finding."
+			label := resolutionTitle[cmd.Resolution]
+			if cmd.Resolution == resAcceptedRisk && cmd.Reason == "" {
+				reply = "An accepted risk needs a reason, e.g. `/bugsentry accepted-risk 90d internal only, behind the VPN`."
+				return nil
+			}
+			now := time.Now()
+			expires := riskExpiry(cmd.Resolution, cmd.ReviewDays, now)
+			if addSuppression(db, store.Suppression{OrgID: orgID, Fingerprint: fp, Reason: cmd.Reason, Source: source, By: by, Link: link,
+				Resolution: cmd.Resolution, Expires: expires}) {
+				reply = fmt.Sprintf("✓ Marked as **%s** in BugSentry. Future scans won't report this finding", strings.ToLower(label))
+				if !expires.IsZero() {
+					reply += fmt.Sprintf(" until %s, when it reopens for review", expires.Format("Jan 2, 2006"))
+				}
+				reply += "."
 			} else {
-				reply = "This finding is already ignored in BugSentry."
+				reply = "This finding is already dismissed in BugSentry. Reply `/bugsentry reopen` first to change the label."
 			}
 			if cmd.Reason == "" {
-				reply += " Tip: add a reason, e.g. `/bugsentry ignore input is validated upstream`."
+				reply += " Tip: add a reason, e.g. `/bugsentry false-positive input is validated upstream`."
 			}
 		case "ignore-file":
 			it := findPRItem(db, orgID, fp)
@@ -139,8 +152,8 @@ func (a *API) applyCommand(orgID, source, fp string, cmd scm.Command, by, link s
 				reason = "Ignored for this file from a code review"
 			}
 			db.Memories = append(db.Memories, &store.Memory{ID: store.NewID("mem"), OrgID: orgID, RuleID: it.RuleID, PathGlob: it.Path,
-				Reason: reason, CreatedBy: by + " (" + providerTitle[source] + ")", CreatedAt: time.Now()})
-			addSuppression(db, store.Suppression{OrgID: orgID, Fingerprint: fp, Reason: reason, Source: source, By: by, Link: link})
+				Reason: reason, CreatedBy: by + " (" + providerTitle[source] + ")", CreatedAt: time.Now(), Resolution: resFalsePositive})
+			addSuppression(db, store.Suppression{OrgID: orgID, Fingerprint: fp, Reason: reason, Source: source, By: by, Link: link, Resolution: resFalsePositive})
 			reply = fmt.Sprintf("✓ BugSentry will ignore `%s` in `%s` from now on (saved as a team memory).", it.RuleID, it.Path)
 		case "reopen":
 			if removeSuppression(db, orgID, fp) {
@@ -276,7 +289,8 @@ func (a *API) runReview(p scm.Provider, s store.PRScan) {
 		if h.Mode == "block" {
 			body += "\n\n_This rule blocks merging until fixed or triaged._"
 		}
-		body += "\n\nNot a real issue? Reply `/bugsentry ignore <reason>` or resolve this thread, and BugSentry will remember."
+		body += "\n\nNot a real issue? Reply `/bugsentry false-positive <reason>`, `/bugsentry by-design <reason>` or " +
+			"`/bugsentry accepted-risk 90d <reason>`, or resolve this thread, and BugSentry will remember."
 		comments = append(comments, scm.Comment{Path: h.Path, Line: h.Line, Body: body + "\n\n" + scm.Marker(h.Fingerprint)})
 	}
 	posted := 0

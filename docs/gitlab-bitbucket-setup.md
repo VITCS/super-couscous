@@ -17,12 +17,14 @@ BugSentry reviews GitLab merge requests and Bitbucket Cloud pull requests the sa
 
 | Command | Effect |
 |---|---|
-| `/bugsentry ignore <reason>` | Dismisses this finding everywhere in BugSentry (PR scans and project scans). The thread is resolved. |
+| `/bugsentry false-positive <reason>` (or `ignore`, `fp`) | Dismisses this finding everywhere in BugSentry (PR scans and project scans) as a **false positive**. The thread is resolved. |
+| `/bugsentry by-design <reason>` | Same, labelled **by design** |
+| `/bugsentry accepted-risk [90d] <reason>` | Same, labelled **accepted risk**. A reason is required. It reopens after the review period (default 90 days; `30d`, `6m`, `1y`, `no-review`) |
 | `/bugsentry ignore-file <reason>` | Also saves a team **memory**, so the rule is ignored for that whole file from now on. |
 | `/bugsentry reopen` | Undoes a dismissal, and the thread is unresolved. |
 
-Resolving a BugSentry thread yourself counts as `/bugsentry ignore`, and unresolving it (GitHub, Bitbucket)
-reopens it. Dismissals appear in **Settings → Dismissed in code review**, with who did it, the reason and a link,
+Labels are explained in [dismissal-labels.md](dismissal-labels.md). Resolving a BugSentry thread yourself
+dismisses it with no label, and unresolving it (GitHub, Bitbucket) reopens it. Dismissals appear in **Settings → Dismissed in code review**, with who did it, the reason and a link,
 and each can be reopened there. Only people with write access count, so contributors on public projects
 can't silence findings on their own pull requests.
 

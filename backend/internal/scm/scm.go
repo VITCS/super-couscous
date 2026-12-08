@@ -86,19 +86,60 @@ func FingerprintOf(body string) string {
 
 // Command is a "/bugsentry …" instruction left in a reply.
 type Command struct {
-	Action string // ignore | ignore-file | reopen
-	Reason string
+	Action     string // ignore | ignore-file | reopen
+	Reason     string
+	Resolution string // false_positive | by_design | accepted_risk (for ignore and ignore-file)
+	ReviewDays int    // accepted_risk: days until it's reviewed again (0 = no review date)
 }
 
-var cmdRe = regexp.MustCompile(`(?im)^\s*/bugsentry\s+(ignore-file|ignore|reopen)\b[ \t]*(.*)$`)
+var cmdRe = regexp.MustCompile(`(?im)^\s*/bugsentry\s+(ignore-file|ignore|reopen|false-positive|fp|by-design|accepted-risk|accept-risk)\b[ \t]*(.*)$`)
+
+// review period at the start of an accepted-risk reason: "90d", "6m", "1y", "no-review"
+var periodRe = regexp.MustCompile(`(?i)^(?:(\d{1,3})\s*(d|days?|m|months?|y|years?)|no-review|never)\b[ \t:,-]*`)
+
+// DefaultRiskReviewDays is used when an accepted-risk command gives no period.
+const DefaultRiskReviewDays = 90
 
 // ParseCommand finds the first /bugsentry command in a comment.
+//
+//	/bugsentry ignore <reason>                     false positive
+//	/bugsentry false-positive <reason>             (alias: fp)
+//	/bugsentry by-design <reason>
+//	/bugsentry accepted-risk [90d|6m|1y|no-review] <reason>
+//	/bugsentry ignore-file <reason>                false positive, remembered for the file
+//	/bugsentry reopen
 func ParseCommand(body string) (Command, bool) {
 	m := cmdRe.FindStringSubmatch(body)
 	if m == nil {
 		return Command{}, false
 	}
-	return Command{Action: strings.ToLower(m[1]), Reason: strings.TrimSpace(m[2])}, true
+	verb, rest := strings.ToLower(m[1]), strings.TrimSpace(m[2])
+	c := Command{Action: verb, Reason: rest}
+	switch verb {
+	case "ignore", "false-positive", "fp":
+		c.Action, c.Resolution = "ignore", "false_positive"
+	case "ignore-file":
+		c.Resolution = "false_positive"
+	case "by-design":
+		c.Action, c.Resolution = "ignore", "by_design"
+	case "accepted-risk", "accept-risk":
+		c.Action, c.Resolution, c.ReviewDays = "ignore", "accepted_risk", DefaultRiskReviewDays
+		if p := periodRe.FindStringSubmatch(rest); p != nil {
+			c.ReviewDays = 0 // no-review / never
+			if p[1] != "" {
+				n, _ := strconv.Atoi(p[1])
+				switch strings.ToLower(p[2])[0] {
+				case 'm':
+					n *= 30
+				case 'y':
+					n *= 365
+				}
+				c.ReviewDays = min(n, 3650)
+			}
+			c.Reason = strings.TrimSpace(rest[len(p[0]):])
+		}
+	}
+	return c, true
 }
 
 var reviewRe = regexp.MustCompile(`(?im)^\s*/bugsentry\s+review\b`)

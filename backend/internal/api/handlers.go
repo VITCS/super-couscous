@@ -302,9 +302,10 @@ func (a *API) listScans(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) listFindings(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	a.expireRisks(u.OrgID)
 	q := r.URL.Query()
 	out := []store.Finding{}
-	facets := map[string]map[string]int{"status": {}, "severity": {}, "product": {}}
+	facets := map[string]map[string]int{"status": {}, "severity": {}, "product": {}, "resolution": {}}
 	a.st.Read(func(db *store.DB) {
 		for _, f := range db.Findings {
 			if f.OrgID != u.OrgID {
@@ -329,6 +330,16 @@ func (a *API) listFindings(w http.ResponseWriter, r *http.Request) {
 			}
 			if status != "all" && f.Status != status {
 				continue
+			}
+			if f.Status == "ignored" || f.Status == "provisionally_ignored" {
+				label := f.Resolution
+				if label == "" {
+					label = "unlabeled"
+				}
+				facets["resolution"][label]++
+				if v := q.Get("resolution"); v != "" && v != label {
+					continue
+				}
 			}
 			facets["severity"][f.Severity]++
 			facets["product"][f.Product]++
@@ -386,6 +397,10 @@ func (a *API) triageFinding(w http.ResponseWriter, r *http.Request) {
 		Reason   string `json:"reason"`
 		Remember bool   `json:"remember"`
 		Scope    string `json:"scope"` // file | directory | rule
+		// for status "ignored": why (false_positive | by_design | accepted_risk) and,
+		// for an accepted risk, when to look again (days; 0 = never)
+		Resolution   string `json:"resolution"`
+		ReviewInDays *int   `json:"reviewInDays"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, 400, err.Error())
@@ -399,12 +414,43 @@ func (a *API) triageFinding(w http.ResponseWriter, r *http.Request) {
 	if len(in.Reason) > 500 {
 		in.Reason = in.Reason[:500]
 	}
+	now := time.Now()
+	var expires time.Time
+	if in.Status == "ignored" {
+		if in.Resolution == "" {
+			in.Resolution = resFalsePositive
+		}
+		if !validResolution(in.Resolution) {
+			writeErr(w, 400, "resolution must be false_positive, by_design or accepted_risk")
+			return
+		}
+		if in.Resolution == resAcceptedRisk {
+			if in.Reason == "" {
+				writeErr(w, 400, "say why the risk is accepted (who decided, and what mitigates it)")
+				return
+			}
+			days := defaultRiskReviewDays
+			if in.ReviewInDays != nil {
+				days = *in.ReviewInDays
+			}
+			if !reviewPeriods[days] {
+				writeErr(w, 400, "reviewInDays must be 0, 30, 90, 180 or 365")
+				return
+			}
+			expires = riskExpiry(in.Resolution, days, now)
+		}
+	}
 	u := userFrom(r)
 	var mem *store.Memory
 	_ = a.st.Write(func(db *store.DB) error {
 		for _, x := range db.Findings {
 			if x.ID == f.ID {
-				x.Status, x.TriageReason, x.TriagedBy = in.Status, in.Reason, u.Name
+				if in.Status == "ignored" {
+					setResolution(x, in.Status, in.Resolution, expires, in.Reason, u.Name)
+				} else {
+					clearResolution(x, in.Status, in.Reason)
+					x.TriagedBy = u.Name
+				}
 			}
 		}
 		if in.Remember && in.Status == "ignored" {
@@ -421,14 +467,15 @@ func (a *API) triageFinding(w http.ResponseWriter, r *http.Request) {
 			}
 			reason := in.Reason
 			if reason == "" {
-				reason = "Marked as not a risk"
+				reason = resolutionTitle[in.Resolution]
 			}
-			mem = &store.Memory{ID: store.NewID("mem"), OrgID: u.OrgID, RuleID: f.RuleID, PathGlob: glob, Reason: reason, CreatedBy: u.Name, CreatedAt: time.Now()}
+			mem = &store.Memory{ID: store.NewID("mem"), OrgID: u.OrgID, RuleID: f.RuleID, PathGlob: glob, Reason: reason, CreatedBy: u.Name,
+				CreatedAt: now, Resolution: in.Resolution, Expires: expires}
 			db.Memories = append(db.Memories, mem)
 			// apply to other open findings right away
 			for _, x := range db.Findings {
 				if x.OrgID == u.OrgID && x.ID != f.ID && x.Status == "open" && memoryMatches(mem, x.RawFinding) {
-					x.Status, x.TriageReason, x.TriagedBy = "provisionally_ignored", "Memory: "+reason, "BugSentry memory"
+					setResolution(x, "provisionally_ignored", mem.Resolution, mem.Expires, "Memory: "+reason, "BugSentry memory")
 					mem.Hits++
 				}
 			}
@@ -518,6 +565,7 @@ func (a *API) listDependencies(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	a.expireRisks(u.OrgID)
 	type trendPoint struct {
 		Date string `json:"date"`
 		Open int    `json:"open"`

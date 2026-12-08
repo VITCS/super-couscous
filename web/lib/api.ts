@@ -114,6 +114,8 @@ export interface Finding {
   status: Status;
   triageReason?: string;
   triagedBy?: string;
+  resolution?: Resolution;
+  resolutionExpires?: string;
   mode: Mode;
   firstSeen: string;
   lastSeen: string;
@@ -192,6 +194,26 @@ export interface Memory {
   createdBy: string;
   createdAt: string;
   hits: number;
+  resolution?: Resolution;
+  expires?: string;
+}
+
+/** Why a finding was dismissed. */
+export type Resolution = "false_positive" | "by_design" | "accepted_risk";
+
+export const RESOLUTIONS: { v: Resolution; label: string; hint: string }[] = [
+  { v: "false_positive", label: "False positive", hint: "The scanner is wrong: this isn't a vulnerability." },
+  { v: "by_design", label: "By design", hint: "It's intended behaviour, not a bug." },
+  { v: "accepted_risk", label: "Accepted risk", hint: "It's a real risk the team accepts for now, until a review date." },
+];
+
+export const resolutionLabel = (r?: string) => RESOLUTIONS.find((x) => x.v === r)?.label;
+
+/** Chip for a dismissal label, with the accepted-risk review date. */
+export function reviewDate(expires?: string): { text: string; overdue: boolean } | null {
+  if (!expires) return null;
+  const d = new Date(expires);
+  return { text: d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }), overdue: d.getTime() < Date.now() };
 }
 
 export class ApiError extends Error {

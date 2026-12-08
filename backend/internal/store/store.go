@@ -121,17 +121,20 @@ type Scan struct {
 
 type Finding struct {
 	engine.RawFinding
-	ID           string    `json:"id"`
-	OrgID        string    `json:"orgId"`
-	ProjectID    string    `json:"projectId"`
-	ScanID       string    `json:"scanId"`
-	Status       string    `json:"status"` // open | ignored | fixed | provisionally_ignored
-	TriageReason string    `json:"triageReason,omitempty"`
-	TriagedBy    string    `json:"triagedBy,omitempty"`
-	Mode         string    `json:"mode"` // policy mode at scan time
-	FirstSeen    time.Time `json:"firstSeen"`
-	LastSeen     time.Time `json:"lastSeen"`
-	SnippetStart int       `json:"snippetStart"`
+	ID           string `json:"id"`
+	OrgID        string `json:"orgId"`
+	ProjectID    string `json:"projectId"`
+	ScanID       string `json:"scanId"`
+	Status       string `json:"status"` // open | ignored | fixed | provisionally_ignored
+	TriageReason string `json:"triageReason,omitempty"`
+	TriagedBy    string `json:"triagedBy,omitempty"`
+	// Why it was dismissed: false_positive | by_design | accepted_risk ("" = not labelled)
+	Resolution        string    `json:"resolution,omitempty"`
+	ResolutionExpires time.Time `json:"resolutionExpires,omitzero"` // accepted risk: reopens after this date
+	Mode              string    `json:"mode"`                       // policy mode at scan time
+	FirstSeen         time.Time `json:"firstSeen"`
+	LastSeen          time.Time `json:"lastSeen"`
+	SnippetStart      int       `json:"snippetStart"`
 }
 
 // Memory is a remembered triage decision applied to future scans.
@@ -144,6 +147,9 @@ type Memory struct {
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
 	Hits      int       `json:"hits"`
+	// label applied to findings it matches; an accepted risk stops matching after Expires
+	Resolution string    `json:"resolution,omitempty"`
+	Expires    time.Time `json:"expires,omitzero"`
 }
 
 type Lead struct {
@@ -269,6 +275,8 @@ type Suppression struct {
 	By          string    `json:"by"`
 	Link        string    `json:"link,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
+	Resolution  string    `json:"resolution,omitempty"` // "" when dismissed by resolving a thread
+	Expires     time.Time `json:"expires,omitzero"`
 }
 
 // EmailToken is a single-use link for email verification or password reset.

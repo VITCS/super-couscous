@@ -19,7 +19,7 @@ const (
 	maxFetchedFiles = 150
 )
 
-var providerTitle = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket"}
+var providerTitle = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket", provBBServer: "Bitbucket Data Center", provGitea: "Gitea"}
 
 // suggestion builds a suggested-change block for single-line fixes.
 func suggestion(provider, content string, f engine.RawFinding) string {

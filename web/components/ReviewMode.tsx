@@ -59,7 +59,7 @@ export default function ReviewMode({ onToast }: { onToast: (msg: string) => void
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             <li><b>Any host:</b> comment <code>/bugsentry review</code> on the pull request.</li>
             <li><b>GitHub:</b> click <i>Re-run</i> on the BugSentry check.</li>
-            <li><b>GitLab and Bitbucket:</b> add BugSentry’s account as a reviewer. While it stays a reviewer, it reviews each new commit.</li>
+            <li><b>GitLab, Bitbucket, Bitbucket Data Center, Gitea and Forgejo:</b> add BugSentry’s account as a reviewer. While it stays a reviewer, it reviews each new commit.</li>
           </ul>
         </div>
       </div>

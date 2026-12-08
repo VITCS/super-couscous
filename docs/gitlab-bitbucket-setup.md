@@ -92,7 +92,7 @@ The automated tests (`TestGitLabMergeRequestReview`, `TestBitbucketPullRequestRe
 
 ## Limits
 
-- Bitbucket Server / Data Center and Azure DevOps aren't supported yet.
+- Bitbucket Server / Data Center and Gitea / Forgejo: see [self-hosted-git.md](self-hosted-git.md). Azure DevOps isn't supported yet.
 - GitLab and Bitbucket statuses carry a short summary only. Per-line detail is in the inline comments.
 - On GitLab, "dismiss by resolving" is picked up at the next scan (GitLab doesn't send a webhook when a
   discussion is resolved). `/bugsentry` commands apply immediately.

@@ -58,6 +58,7 @@ Sign up at http://localhost:3000/signup and click **Scan the sample project**.
 | **Dismissal labels**: false positive / by design / accepted risk (reason and review date; reopens when due), in the app and via `/bugsentry` commands; filter and report by label | `api/resolution.go`, [docs/dismissal-labels.md](docs/dismissal-labels.md) |
 | **Reviews on request or on every PR**: per-team mode; `/bugsentry review`, GitHub *Re-run*, or adding BugSentry as a GitLab/Bitbucket reviewer | `api/ondemand.go`, [docs/on-demand-review.md](docs/on-demand-review.md) |
 | **Self-hosted code hosts on private networks**: admin-trusted hosts/networks, internal CA, DNS-pinned SSRF guard | `internal/scm` (NetPolicy), [docs/private-git-hosts.md](docs/private-git-hosts.md) |
+| **Self-hosted code hosts**: Bitbucket Server / Data Center and Gitea / Forgejo (and Codeberg), alongside GitHub Enterprise Server and self-managed GitLab | `internal/{bbserver,gitea}`, `api/{bbserver,gitea}.go`, [docs/self-hosted-git.md](docs/self-hosted-git.md) |
 | **Change-scan API for any git host or CI** (Gitea, Azure DevOps, Jenkins…): `bugsentry diff` / `POST /api/changes/scan` returns the same diff-aware verdict as JSON, Markdown or SARIF 2.1.0 | `api/changes.go`, `internal/report`, `cmd/bugsentry/diff.go`, [docs/change-scan-api.md](docs/change-scan-api.md) |
 | Payments via **Dodo Payments**: hosted checkout, prorated seat changes, cancel/resume, customer portal, signed webhooks | `backend/internal/dodo`, `api/payments.go`, [docs/dodo-payments-setup.md](docs/dodo-payments-setup.md) |
 

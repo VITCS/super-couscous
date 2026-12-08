@@ -463,6 +463,24 @@ Use the sandbox (`./scripts/sandbox.sh`, see [sandbox.md](sandbox.md)) for the c
 
 ---
 
+## 10g. Bitbucket Data Center and Gitea / Forgejo
+
+Needs a real (or test) server reachable from BugSentry; on a private network set `BUGSENTRY_TRUSTED_SCM_HOSTS` first.
+
+| # | Steps | Expected |
+|---|---|---|
+| 10g.1 | Integrations shows *Bitbucket Data Center* and *Gitea / Forgejo* cards | Each has a server URL field (Bitbucket requires it; Gitea defaults to Codeberg) |
+| 10g.2 | Connect with a wrong URL | "BugSentry couldn't reach the server (…)", not a token error |
+| 10g.3 | Connect with a wrong token | "… rejected the token or repository" |
+| 10g.4 | Connect correctly | Connection listed; webhook created (or URL + secret shown once) |
+| 10g.5 | Open a PR with a known bug (e.g. `yaml.load(x)`) | Build/commit status *BugSentry* fails or passes; inline comment on the added line; summary |
+| 10g.6 | Push a fix | Bitbucket: thread reply "Fixed" and resolved. Gitea: conversation note "`app.py`: ✓ Fixed in …", once |
+| 10g.7 | Bitbucket: reply `/bugsentry by-design …` | Reply confirms; Settings → Dismissed in code review shows *By design* |
+| 10g.8 | Gitea: resolve a BugSentry conversation (as a writer), push again | The finding is dismissed (Settings lists it) |
+| 10g.9 | Only when asked: add BugSentry as reviewer / request its review; comment `/bugsentry review` | A review runs; history shows how it was requested |
+
+---
+
 ## 11. CLI and CI (Alice on Team)
 
 ```bash

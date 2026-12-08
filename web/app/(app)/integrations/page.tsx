@@ -60,6 +60,8 @@ function prLabel(p: PRScan) {
   return p.url ? <a href={p.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{label}</a> : <b>{label}</b>;
 }
 
+const PROVIDER_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket", "bitbucket-server": "Bitbucket DC", gitea: "Gitea" };
+
 const TRIGGER: Record<string, string> = { command: "asked with /bugsentry review", rerun: "re-run", reviewer: "requested as reviewer" };
 
 function triggerNote(p: PRScan) {
@@ -124,7 +126,7 @@ export default function IntegrationsPage() {
         </div>
         <div className="card__body" style={{ display: "grid", gap: 12 }}>
           <p className="muted" style={{ margin: 0 }}>
-            Works the same on GitHub, GitLab and Bitbucket. When a pull request is opened or updated, BugSentry scans the changed files and reports issues only on lines the pull request adds:
+            Works the same on GitHub (and GitHub Enterprise Server), GitLab (and self-managed), Bitbucket Cloud, Bitbucket Data Center, and Gitea or Forgejo. When a pull request is opened or updated, BugSentry scans the changed files and reports issues only on lines the pull request adds:
             a <b>BugSentry</b> check (fails when a rule’s policy is <i>Block</i>), line annotations, and inline review comments with one-click suggested fixes
             for rules set to <i>Comment</i> or <i>Block</i>. Your rules, policies and triage memories apply. Each PR scan counts toward your plan’s scans.
             When an issue is fixed, BugSentry replies “Fixed” and resolves its thread. When someone with write access resolves a thread or replies <code>/bugsentry ignore &lt;reason&gt;</code>, the finding is dismissed in BugSentry too (<code>/bugsentry ignore-file</code> remembers the rule for that file, <code>/bugsentry reopen</code> undoes it).
@@ -148,6 +150,8 @@ export default function IntegrationsPage() {
 
       <SCMConnections provider="gitlab" onToast={toast.show} />
       <SCMConnections provider="bitbucket" onToast={toast.show} />
+      <SCMConnections provider="bitbucket-server" onToast={toast.show} />
+      <SCMConnections provider="gitea" onToast={toast.show} />
 
       <div className="card">
         <div className="card__head"><h2>Recent pull request scans</h2><span className="muted">Updates automatically</span></div>
@@ -160,7 +164,7 @@ export default function IntegrationsPage() {
               {s.prScans.map((p) => (
                 <Fragment key={p.id}>
                   <tr className="clickable" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                    <td><div className="t-title"><span className="chip">{p.provider === "api" ? `API${p.source ? " · " + p.source : ""}` : ({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[p.provider ?? "github"]}</span> {prLabel(p)} {p.title}</div><div className="t-sub">{[p.author, p.ref, p.headSha.slice(0, 7)].filter(Boolean).join(" · ")}{triggerNote(p)}</div></td>
+                    <td><div className="t-title"><span className="chip">{p.provider === "api" ? `API${p.source ? " · " + p.source : ""}` : PROVIDER_LABEL[p.provider ?? "github"] ?? p.provider}</span> {prLabel(p)} {p.title}</div><div className="t-sub">{[p.author, p.ref, p.headSha.slice(0, 7)].filter(Boolean).join(" · ")}{triggerNote(p)}</div></td>
                     <td>{conclusionChip(p)}</td>
                     <td className="row">{p.items.length} {p.blocking > 0 && <span className="chip chip--bad">{p.blocking} blocking</span>} {p.comments > 0 && <span className="chip">{p.comments} comments</span>} {(p.resolved ?? 0) > 0 && <span className="chip chip--ok">{p.resolved} auto-resolved</span>} {(p.dismissed ?? 0) > 0 && <span className="chip chip--warn">{p.dismissed} dismissed</span>}</td>
                     <td>{p.filesScanned}</td>

@@ -85,7 +85,7 @@ export default function SettingsPage() {
         )}
       </div>
       <div className="card">
-        <div className="card__head"><h2>Dismissed in code review</h2><span className="muted">Resolved threads and <code>/bugsentry false-positive</code>, <code>by-design</code> or <code>accepted-risk</code> replies on GitHub, GitLab and Bitbucket</span></div>
+        <div className="card__head"><h2>Dismissed in code review</h2><span className="muted">Resolved threads and <code>/bugsentry false-positive</code>, <code>by-design</code> or <code>accepted-risk</code> replies on GitHub, GitLab, Bitbucket and Gitea</span></div>
         {sups && sups.length === 0 ? (
           <div className="empty"><p>Nothing dismissed from code reviews yet.</p></div>
         ) : (
@@ -95,7 +95,7 @@ export default function SettingsPage() {
               {sups?.map((s) => (
                 <tr key={s.id}>
                   <td><div className="t-sub">{s.ruleId ?? s.fingerprint.slice(0, 12)}</div><div className="t-sub">{s.path}</div></td>
-                  <td>{s.link ? <a href={s.link} target="_blank" rel="noreferrer">{({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" } as Record<string, string>)[s.source]}</a> : s.source}</td>
+                  <td>{s.link ? <a href={s.link} target="_blank" rel="noreferrer">{({ github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket", "bitbucket-server": "Bitbucket Data Center", gitea: "Gitea" } as Record<string, string>)[s.source] ?? s.source}</a> : s.source}</td>
                   <LabelCell resolution={s.resolution} expires={s.expires} />
                   <td>{s.reason || "—"}</td>
                   <td className="muted">{s.by} · {timeAgo(s.createdAt)}</td>

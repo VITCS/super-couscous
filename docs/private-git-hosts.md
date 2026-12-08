@@ -41,8 +41,9 @@ The server logs what it trusts at startup, for example
 |---|---|
 | GitLab self-managed | Trust the host, and add its CA if it's internal. Then teams connect projects as usual |
 | GitHub Enterprise Server | Set `GITHUB_API_URL` / `GITHUB_WEB_URL` (the operator sets these, so they're trusted). Add `BUGSENTRY_SCM_CA_FILE` for an internal CA |
-| Bitbucket Server / Data Center | Not supported yet. Use `bugsentry diff` in CI ([change-scan-api.md](change-scan-api.md)) |
-| Gitea, Gerrit, Azure DevOps Server, and others | `bugsentry diff` in CI |
+| Bitbucket Server / Data Center | Trust the host (and its CA). Then teams connect repositories, see [self-hosted-git.md](self-hosted-git.md) |
+| Gitea / Forgejo | Trust the host (and its CA). Then teams connect repositories, see [self-hosted-git.md](self-hosted-git.md) |
+| Gerrit, Azure DevOps Server, and others | `bugsentry diff` in CI ([change-scan-api.md](change-scan-api.md)) |
 
 The code host must also reach BugSentry for webhooks. Set `BUGSENTRY_PUBLIC_API_URL` to an address the code host
 can reach, which can be an internal one.

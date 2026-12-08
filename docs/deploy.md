@@ -72,6 +72,8 @@ One BugSentry deployment serves every team and repository:
 | GitHub (App) | `https://<host>/api/webhooks/github`, set once in the GitHub App settings |
 | GitLab | `https://<host>/api/webhooks/gitlab/<connection id>`, created automatically per connected project |
 | Bitbucket Cloud | `https://<host>/api/webhooks/bitbucket/<connection id>`, created automatically per connected repository |
+| Bitbucket Data Center | `https://<host>/api/webhooks/bitbucket-server/<connection id>`, created automatically when the token allows |
+| Gitea / Forgejo | `https://<host>/api/webhooks/gitea/<connection id>`, created automatically when the token allows |
 | Dodo Payments | `https://<host>/api/webhooks/dodo` |
 | Any other git host or CI | No webhook. CI calls `bugsentry diff` or `POST https://<host>/api/changes/scan`, see [change-scan-api.md](change-scan-api.md) |
 

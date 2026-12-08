@@ -198,8 +198,15 @@ func TestPrivateGitHost(t *testing.T) {
 	if code != 400 || !strings.Contains(body["error"].(string), "BUGSENTRY_TRUSTED_SCM_HOSTS") {
 		t.Fatalf("untrusted private host should be refused with guidance: %d %v", code, body)
 	}
-	if code, body := connect(scm.NetPolicy{Nets: []*net.IPNet{loop}}); code != 400 {
-		t.Fatalf("trusted host with an unknown certificate authority must fail: %d %v", code, body)
+	if code, body := connect(scm.NetPolicy{Nets: []*net.IPNet{loop}}); code != 400 || !strings.Contains(body["error"].(string), "BUGSENTRY_SCM_CA_FILE") {
+		t.Fatalf("trusted host with an unknown certificate authority must fail and say why: %d %v", code, body)
+	}
+	// a server that isn't listening: say so, not "rejected the token"
+	_, srv0, _, owner0 := newSCMAppWith(t, SCMConfig{Net: scm.NetPolicy{AllowAll: true}})
+	code0, body0, _ := owner0.do("POST", "/api/integrations/scm", map[string]any{"provider": "bitbucket-server", "baseUrl": "http://127.0.0.1:1", "repo": "ACME/shop", "token": "t"})
+	srv0.Close()
+	if code0 != 400 || !strings.Contains(body0["error"].(string), "couldn't reach the server") {
+		t.Fatalf("unreachable server: %d %v", code0, body0)
 	}
 	if code, body := connect(scm.NetPolicy{Nets: []*net.IPNet{loop}, RootCAs: pool}); code != 201 {
 		t.Fatalf("trusted host with its CA should connect: %d %v", code, body)

@@ -8,11 +8,14 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/VITCS/super-couscous/backend/internal/bbserver"
 	"github.com/VITCS/super-couscous/backend/internal/bitbucket"
+	"github.com/VITCS/super-couscous/backend/internal/gitea"
 	"github.com/VITCS/super-couscous/backend/internal/gitlab"
 	"github.com/VITCS/super-couscous/backend/internal/scm"
 	"github.com/VITCS/super-couscous/backend/internal/store"
@@ -44,6 +47,15 @@ func (a *API) hostError(prefix string, err error) string {
 	if errors.Is(err, scm.ErrPrivateAddress) {
 		return "That server is on a private network, which BugSentry doesn't connect to unless your BugSentry administrator trusts it. " +
 			"Ask them to add the host to BUGSENTRY_TRUSTED_SCM_HOSTS (and its certificate authority to BUGSENTRY_SCM_CA_FILE if it uses an internal one)."
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) { // DNS, connection or TLS failure: never reached the server's API
+		msg := ue.Err.Error()
+		if strings.Contains(msg, "certificate") {
+			return "BugSentry reached the server but doesn't trust its TLS certificate (" + msg + "). If it uses an internal certificate authority, " +
+				"ask your BugSentry administrator to add it to BUGSENTRY_SCM_CA_FILE."
+		}
+		return "BugSentry couldn't reach the server (" + msg + "). Check the URL, and that the server is reachable from where BugSentry runs."
 	}
 	return prefix + err.Error()
 }
@@ -100,7 +112,7 @@ func (a *API) listSCM(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	writeJSON(w, 200, map[string]any{"connections": out, "autoWebhooks": a.scmc.PublicAPIURL != "", "canManage": canManage(u),
-		"trustedHosts": a.scmc.Net.Describe(), "httpAllowed": a.scmc.Net.AllowHTTP})
+		"trustedHosts": a.scmc.Net.Describe(), "httpAllowed": a.scmc.Net.AllowHTTP, "allHostsAllowed": a.scmc.Net.AllowAll})
 }
 
 // POST /api/integrations/scm {provider, baseUrl, repo, token}
@@ -121,7 +133,7 @@ func (a *API) createSCM(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Repo, in.Token = strings.Trim(strings.TrimSpace(in.Repo), "/"), strings.TrimSpace(in.Token)
 	if in.Token == "" || in.Repo == "" || !strings.Contains(in.Repo, "/") {
-		writeErr(w, 400, "enter the repository as group/project (GitLab) or workspace/repository (Bitbucket), and an access token")
+		writeErr(w, 400, "enter the repository as group/project (GitLab), workspace/repository (Bitbucket Cloud), PROJECT/repository (Bitbucket Data Center) or owner/repository (Gitea), and an access token")
 		return
 	}
 	conn := &store.SCMConnection{ID: store.NewID("scm"), OrgID: u.OrgID, Provider: in.Provider, CreatedBy: u.Name, CreatedAt: time.Now()}
@@ -187,8 +199,27 @@ func (a *API) createSCM(w http.ResponseWriter, r *http.Request) {
 			}
 			hookErr = err
 		}
+	case provBBServer, provGitea:
+		var code int
+		var msg string
+		if in.Provider == provBBServer {
+			code, msg = a.connectBBServer(ctx, conn, in.BaseURL, in.Repo, in.Token)
+		} else {
+			code, msg = a.connectGitea(ctx, conn, in.BaseURL, in.Repo, in.Token)
+		}
+		if code != 0 {
+			writeErr(w, code, msg)
+			return
+		}
+		if a.scmConnected(conn) {
+			writeErr(w, 409, "That repository is already connected to BugSentry.")
+			return
+		}
+		if a.scmc.PublicAPIURL != "" {
+			conn.HookID, hookErr = a.createHook(ctx, conn, in.Token, secret)
+		}
 	default:
-		writeErr(w, 400, "provider must be gitlab or bitbucket")
+		writeErr(w, 400, "provider must be gitlab, bitbucket, bitbucket-server or gitea")
 		return
 	}
 	var err error
@@ -213,18 +244,7 @@ func (a *API) createSCM(w http.ResponseWriter, r *http.Request) {
 	})
 	if dup {
 		// lost a race with another connect: remove the webhook we just created
-		if conn.HookID != "" {
-			switch conn.Provider {
-			case "gitlab":
-				if c, err := a.gitlabClient(conn); err == nil {
-					_ = c.DeleteHook(ctx, conn.RepoID, conn.HookID)
-				}
-			case "bitbucket":
-				if c, err := a.bitbucketClient(conn); err == nil {
-					_ = c.DeleteHook(ctx, conn.HookID)
-				}
-			}
-		}
+		a.deleteHook(ctx, conn)
 		writeErr(w, 409, "That repository is already connected to BugSentry.")
 		return
 	}
@@ -274,21 +294,51 @@ func (a *API) deleteSCM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "connection not found")
 		return
 	}
-	if conn.HookID != "" {
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		switch conn.Provider {
-		case "gitlab":
-			if c, err := a.gitlabClient(conn); err == nil {
-				_ = c.DeleteHook(ctx, conn.RepoID, conn.HookID)
-			}
-		case "bitbucket":
-			if c, err := a.bitbucketClient(conn); err == nil {
-				_ = c.DeleteHook(ctx, conn.HookID)
-			}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	a.deleteHook(ctx, conn)
+	w.WriteHeader(204)
+}
+
+// createHook registers BugSentry's webhook on a connected repository (providers
+// whose connect step doesn't do it inline).
+func (a *API) createHook(ctx context.Context, conn *store.SCMConnection, token, secret string) (string, error) {
+	switch conn.Provider {
+	case provBBServer:
+		project, repo, _ := strings.Cut(conn.Repo, "/")
+		c := &bbserver.Client{BaseURL: conn.BaseURL, Token: token, Project: project, Repo: repo, HTTP: a.scmHTTP()}
+		return c.CreateHook(ctx, a.webhookURL(provBBServer, conn.ID), secret)
+	case provGitea:
+		owner, repo, _ := strings.Cut(conn.Repo, "/")
+		c := &gitea.Client{BaseURL: conn.BaseURL, Token: token, Owner: owner, Repo: repo, HTTP: a.scmHTTP()}
+		return c.CreateHook(ctx, a.webhookURL(provGitea, conn.ID), secret)
+	}
+	return "", nil
+}
+
+// deleteHook removes BugSentry's webhook from a repository, if it created one.
+func (a *API) deleteHook(ctx context.Context, conn *store.SCMConnection) {
+	if conn.HookID == "" {
+		return
+	}
+	switch conn.Provider {
+	case "gitlab":
+		if c, err := a.gitlabClient(conn); err == nil {
+			_ = c.DeleteHook(ctx, conn.RepoID, conn.HookID)
+		}
+	case "bitbucket":
+		if c, err := a.bitbucketClient(conn); err == nil {
+			_ = c.DeleteHook(ctx, conn.HookID)
+		}
+	case provBBServer:
+		if c, err := a.bbserverClient(conn); err == nil {
+			_ = c.DeleteHook(ctx, conn.HookID)
+		}
+	case provGitea:
+		if c, err := a.giteaClient(conn); err == nil {
+			_ = c.DeleteHook(ctx, conn.HookID)
 		}
 	}
-	w.WriteHeader(204)
 }
 
 func (a *API) connByID(id string) *store.SCMConnection {

@@ -68,6 +68,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/webhooks/github", a.githubWebhook)
 	m.HandleFunc("POST /api/webhooks/gitlab/{id}", a.gitlabWebhook)
 	m.HandleFunc("POST /api/webhooks/bitbucket/{id}", a.bitbucketWebhook)
+	m.HandleFunc("POST /api/webhooks/bitbucket-server/{id}", a.bbserverWebhook)
+	m.HandleFunc("POST /api/webhooks/gitea/{id}", a.giteaWebhook)
 	m.HandleFunc("GET /api/invites/{token}", a.getInvite)
 	m.HandleFunc("POST /api/invites/{token}/accept", a.acceptInvite)
 

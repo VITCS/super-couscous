@@ -246,9 +246,9 @@ type PRScan struct {
 type SCMConnection struct {
 	ID          string    `json:"id"`
 	OrgID       string    `json:"orgId"`
-	Provider    string    `json:"provider"` // gitlab | bitbucket
+	Provider    string    `json:"provider"` // gitlab | bitbucket | bitbucket-server | gitea
 	BaseURL     string    `json:"baseUrl"`
-	Repo        string    `json:"repo"` // gitlab: group/project; bitbucket: workspace/repo
+	Repo        string    `json:"repo"` // gitlab: group/project; bitbucket: workspace/repo; bitbucket-server: PROJECT/repo; gitea: owner/repo
 	RepoID      string    `json:"repoId,omitempty"`
 	WebURL      string    `json:"webUrl,omitempty"`
 	TokenEnc    string    `json:"tokenEnc"`

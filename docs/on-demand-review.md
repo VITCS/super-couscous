@@ -19,6 +19,8 @@ These work in both modes. In *Every pull request* mode they force a fresh review
 | GitLab | Comment `/bugsentry review` | Developer role or higher |
 | Bitbucket Cloud | Add BugSentry's account as a **reviewer** | Private repositories only (Bitbucket doesn't report commenters' permissions) |
 | Bitbucket Cloud | Comment `/bugsentry review` (a top-level comment, not a reply) | Private repositories only |
+| Bitbucket Data Center | Add BugSentry's user as a **reviewer**, or comment `/bugsentry review` | Non-public repositories only |
+| Gitea / Forgejo | **Request a review** from the bot account, or comment `/bugsentry review` | Write access |
 | Any other host | Run `bugsentry diff` in CI, see [change-scan-api.md](change-scan-api.md) | Whoever controls the CI job |
 
 If someone without permission asks, BugSentry replies on the PR and doesn't run. Every review counts as one scan

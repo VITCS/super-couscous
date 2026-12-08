@@ -24,12 +24,12 @@
   --ok: #15803d;
   --ok-bg: #dcfce7;
   --radius: 12px;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --mono: var(--font-mono), ui-monospace, monospace;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
+body { font-family: var(--font-inter), system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
 a { color: var(--brand); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3, h4 { color: var(--heading); margin: 0; letter-spacing: -0.02em; }

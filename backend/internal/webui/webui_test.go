@@ -14,6 +14,7 @@ func TestHandler(t *testing.T) {
 		"billing.txt":                       {Data: []byte("rsc")},
 		"404.html":                          {Data: []byte("missing")},
 		"_next/static/chunks/app.js":        {Data: []byte("js")},
+		"_next/static/media/inter.woff2":    {Data: []byte("font")},
 		"integrations/github/callback.html": {Data: []byte("cb")},
 	}
 	h := Handler()
@@ -31,6 +32,7 @@ func TestHandler(t *testing.T) {
 		{"/billing.txt", "rsc", "text/x-component", 200},
 		{"/integrations/github/callback", "cb", "text/html; charset=utf-8", 200},
 		{"/_next/static/chunks/app.js", "js", "text/javascript; charset=utf-8", 200},
+		{"/_next/static/media/inter.woff2", "font", "font/woff2", 200},
 		{"/nope", "missing", "text/html; charset=utf-8", 404},
 		{"/../../etc/passwd", "missing", "text/html; charset=utf-8", 404},
 	}

@@ -92,6 +92,12 @@ func serveFile(w http.ResponseWriter, r *http.Request, name string, status int) 
 	switch ext {
 	case ".txt": // React Server Component payloads
 		ctype = "text/x-component"
+	case ".woff2": // self-hosted fonts (next/font); not in Go's built-in table,
+		ctype = "font/woff2" // and distroless images have no system MIME file
+	case ".woff":
+		ctype = "font/woff"
+	case ".ttf":
+		ctype = "font/ttf"
 	case "":
 		ctype = "application/octet-stream"
 	}

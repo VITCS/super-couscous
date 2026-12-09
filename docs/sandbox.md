@@ -71,3 +71,4 @@ The sandbox repository `acme/shop` adds files with real bugs:
    `bitbucket_pr`), members and leads.
 
 What the last full run found and verified: [sandbox-e2e-report.md](sandbox-e2e-report.md).
+To test against a real git host instead, see [pr-testing-guide.md](pr-testing-guide.md).

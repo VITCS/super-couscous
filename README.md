@@ -19,6 +19,11 @@ BUGSENTRY_APP_URL=http://localhost:8080 ./build/bugsentry   # open http://localh
 
 Or `docker build -t bugsentry .` for the same thing as an image. Details: [docs/deploy.md](docs/deploy.md).
 
+## Try it on a real pull request
+
+[docs/pr-testing-guide.md](docs/pr-testing-guide.md) walks through connecting GitHub, GitLab, Bitbucket (Cloud or Data Center) or Gitea, opening
+a pull request with known bugs (`./scripts/make-test-pr.sh`) and checking every part of the review.
+
 ## Run it locally
 
 Full walkthrough: [docs/local-setup.md](docs/local-setup.md). Short version:

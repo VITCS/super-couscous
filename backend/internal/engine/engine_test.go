@@ -82,3 +82,74 @@ func TestBuiltinRules(t *testing.T) {
 		}
 	}
 }
+
+func ruleByID(t *testing.T, id string) *Compiled {
+	t.Helper()
+	for _, r := range Builtin() {
+		if r.ID == id {
+			c, err := Compile(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+	}
+	t.Fatalf("no rule %s", id)
+	return nil
+}
+
+// pattern-not must only drop a match it fully describes: a literal that is just
+// the first operand of a longer expression is still a finding.
+func TestPatternNotNeedsTheWholeExpression(t *testing.T) {
+	xss := ruleByID(t, "js.dom-xss-innerhtml")
+	for src, want := range map[string]bool{
+		`el.innerHTML = "<b>" + name + "</b>";`:    true,
+		`el.innerHTML = '<i>' + user.bio;`:         true,
+		"el.innerHTML = `<p>${x}</p>` + more;":     true,
+		`el.innerHTML = "a" || fallback;`:          true,
+		`el.innerHTML = "x".concat(input);`:        true,
+		`el.innerHTML = user.bio;`:                 true,
+		`el.innerHTML = "plain text";`:             false,
+		`el.innerHTML = 'plain';`:                  false,
+		`el.innerHTML = "plain" // trailing note`:  false,
+		`el.innerHTML = "has \"escaped\" quotes";`: false,
+	} {
+		got := len(RunRule(xss, File{Path: "a.js", Content: src + "\n"})) > 0
+		if got != want {
+			t.Errorf("%s: finding=%v, want %v", src, got, want)
+		}
+	}
+	shell := ruleByID(t, "python.subprocess-shell-true")
+	if len(RunRule(shell, File{Path: "a.py", Content: "os.system(\"ls -l\")\n"})) != 0 {
+		t.Error(`os.system("constant") should stay excluded`)
+	}
+	if len(RunRule(shell, File{Path: "a.py", Content: "os.system(\"rm \" + path)\n"})) != 1 {
+		t.Error("os.system with concatenation should be reported")
+	}
+	ev := ruleByID(t, "js.eval")
+	if ev != nil && len(RunRule(ev, File{Path: "a.js", Content: "eval(\"1 + 1\");\n"})) != 0 {
+		t.Error(`eval("constant") should stay excluded`)
+	}
+}
+
+// A quoted ellipsis is one string literal, never several.
+func TestQuotedEllipsisIsOneLiteral(t *testing.T) {
+	p, err := CompilePattern(`foo("...")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]bool{
+		`foo("a")`:           true,
+		`foo("")`:            true,
+		`foo("a \" b")`:      true,
+		`foo("a" + b + "c")`: false,
+		`foo("a", "b")`:      false,
+	} {
+		if p.MatchesWhole(src) != want {
+			t.Errorf("%s: MatchesWhole=%v, want %v", src, !want, want)
+		}
+	}
+	if !p.Matches(`x = foo("a"); y = foo("b")`) {
+		t.Error("unanchored matching should still find literals")
+	}
+}

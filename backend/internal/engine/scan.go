@@ -141,11 +141,16 @@ func RunRule(r *Compiled, f File) []RawFinding {
 			if isInComment(src, m.Start) {
 				continue
 			}
+			// pattern-not removes a match only when it describes the whole of it, and
+			// not when the matched expression actually continues past the match
+			// (e.g. `el.innerHTML = "<b>" + name`: the literal is only the first operand)
 			excluded := false
-			for _, n := range r.nots {
-				if n.Matches(text) {
-					excluded = true
-					break
+			if !(p.endsWithMeta && continuesExpression(src, m.End)) {
+				for _, n := range r.nots {
+					if n.MatchesWhole(text) {
+						excluded = true
+						break
+					}
 				}
 			}
 			if excluded {

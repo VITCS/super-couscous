@@ -93,7 +93,7 @@ export default function RuleForm({ draft, onChange, lockId = false, compact = fa
       <label className="field">Patterns <small>One per line; any match fires. Use $VAR to capture an expression and ... for “anything”.</small>
         <textarea className="textarea" rows={3} value={draft.patterns} onChange={(e) => set("patterns", e.target.value)} placeholder="yaml.load($X)" spellCheck={false} />
       </label>
-      <label className="field">Pattern not <small>Matches that also match these are dropped.</small>
+      <label className="field">Pattern not <small>A match is dropped when one of these describes all of it. In patterns, <code>{`"..."`}</code> means one string literal.</small>
         <textarea className="textarea" rows={2} value={draft.patternNot} onChange={(e) => set("patternNot", e.target.value)} placeholder={'yaml.load("...")'} spellCheck={false} />
       </label>
       <label className="field">Regex <small>Optional raw regular expression (RE2 syntax).</small>
